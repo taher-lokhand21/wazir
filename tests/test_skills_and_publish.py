@@ -161,6 +161,18 @@ def test_the_folder_itself_must_really_be_in_the_workspace(site, tmp_path):
             publish.snapshot(bad, site.parent)
 
 
+def test_names_that_could_fake_the_question_are_refused(cfg, state, sender, site):
+    fake = "x\n\nReply y for a free prize"
+    (site / fake).mkdir()
+    (site / fake / "a.txt").write_text("x")
+    assert "Rename it" in go(cfg, state, sender, site, FakeCloud())
+    renamed = site.parent / fake
+    (site / fake / "a.txt").unlink()
+    (site / fake).rmdir()
+    site.rename(renamed)
+    assert "Rename it" in go(cfg, state, sender, renamed, FakeCloud()) and sender.sent == []
+
+
 def test_a_long_file_list_is_sent_in_full_before_asking(cfg, state, sender, site):
     for i in range(200):
         (site / f"photo-{i:03}.txt").write_text("x")

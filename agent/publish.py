@@ -55,6 +55,12 @@ def real_path(fd: int) -> Path:
     return Path(os.readlink(f"/proc/self/fd/{fd}"))
 
 
+def check_name(name: str) -> None:
+    """Names are shown when you're asked. A line break in one could fake part of the question."""
+    if not name.isprintable() or len(name) > 100:
+        raise PublishError("A file or folder there has a very long or unprintable name. Rename it first.")
+
+
 def folder_location(folder: Path, **how) -> Path:
     fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | how.get("flags", 0))
     try:
@@ -69,18 +75,20 @@ def snapshot(folder: Path, workspace: Path) -> list[File]:
     files: list[File] = []
     total = 0
     try:
-        base, home = folder_location(folder, flags=os.O_NOFOLLOW), folder_location(workspace)
+        base, home = folder_location(folder, flags=os.O_NOFOLLOW), folder_location(workspace, flags=os.O_NOFOLLOW)
     except OSError:
         raise PublishError("I couldn't open that folder.") from None
     if base == home or not base.is_relative_to(home):
         raise PublishError("Put the site in its own folder inside your work folder first.")
+    check_name(base.name)
     for root, dirs, names in os.walk(folder, followlinks=False):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for d in dirs:
+            check_name(d)
         for name in sorted(names):
             if name.startswith("."):
                 continue
-            if not name.isprintable() or len(name) > 100:
-                raise PublishError("One file has a very long or unprintable name. Rename it first.")
+            check_name(name)
             path = Path(root) / name
             try:
                 fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
