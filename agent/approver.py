@@ -15,7 +15,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import policy
+from . import keys, policy, publish
 from .bridge import BridgeSender
 from .config import load_config
 from .state import State
@@ -32,6 +32,8 @@ def friendly_tool(name: str) -> str:
         return "run a command on this computer"
     if name.startswith("mcp__"):
         parts = name.split("__")
+        if parts[1] == policy.OWN_SERVER:
+            return parts[-1].replace("_", " ")
         server = parts[1].replace("claude_ai_", "").replace("_", " ")
         return f"{parts[-1].replace('_', ' ').replace('-', ' ')} ({server})"
     return name
@@ -154,6 +156,58 @@ def send_file_checked(cfg, sender, path: str, caption: str, lane_name: str = "ma
         return f"No file at {path}."
 
 
+def published(state: State) -> dict:
+    return json.loads(state.get("sites") or "{}")
+
+
+def publish_site_checked(cfg, state: State, sender, folder: str, name: str, task_id: str, lane_name: str = "main",
+                         cloud=None, **wait) -> str:
+    """Read the files, ask, then upload exactly what was read."""
+    if lane_name != "main":
+        return LANE_REFUSAL
+    token = keys.read("cloudflare") if cloud is None else ""
+    if cloud is None and not (token and cfg.cloudflare_account):
+        return f"Publishing isn't set up. {cfg.owner} can turn it on with ./kit key cloudflare"
+    cloud = cloud or publish.Cloudflare(token, cfg.cloudflare_account)
+    path = Path(folder).expanduser().resolve()
+    if not path.is_dir() or not (inside(path, cfg.paths.workspace) or path == cfg.paths.workspace.resolve()):
+        return "Put the site in its own folder inside your work folder first."
+    if not publish.NAME.fullmatch(name):
+        return "Pick a name of 3 to 50 lowercase letters, numbers and dashes."
+    try:
+        files = publish.snapshot(path)
+        mine = published(state)
+        if name not in mine and cloud.exists(name):
+            return "That name belongs to something else in the Cloudflare account, so I left it alone. Pick another name."
+        listing = ", ".join(f.path.lstrip("/") for f in files[:25]) + (f" and {len(files) - 25} more" if len(files) > 25 else "")
+        answer = decide(cfg, state, sender, f"mcp__{policy.OWN_SERVER}__publish_site",
+                        {"title": name, "action": "replace the page that's there now" if name in mine else "new page",
+                         "files": listing}, task_id, **wait)
+        if answer["behavior"] != "allow":
+            return answer["message"]
+        url = cloud.publish(name, files)
+    except publish.PublishError as e:
+        return str(e)
+    state.set("sites", json.dumps(published(state) | {name: url}))
+    return f"Live at {url} (a new address can take a minute to work)"
+
+
+def unpublish_site_checked(cfg, state: State, sender, name: str, task_id: str, lane_name: str = "main", cloud=None, **wait) -> str:
+    if lane_name != "main":
+        return LANE_REFUSAL
+    if name not in published(state):
+        return "That isn't a page I published. Mine are: " + (", ".join(published(state)) or "none")
+    answer = decide(cfg, state, sender, f"mcp__{policy.OWN_SERVER}__remove_site", {"title": name}, task_id, **wait)
+    if answer["behavior"] != "allow":
+        return answer["message"]
+    try:
+        (cloud or publish.Cloudflare(keys.read("cloudflare"), cfg.cloudflare_account)).remove(name)
+    except publish.PublishError as e:
+        return str(e)
+    state.set("sites", json.dumps({k: v for k, v in published(state).items() if k != name}))
+    return f"{name} is offline."
+
+
 def main() -> None:
     from mcp.server.fastmcp import FastMCP
 
@@ -174,6 +228,25 @@ def main() -> None:
         """Send a file (screenshot, PDF, boarding pass, receipt) to the owner's own WhatsApp chat.
         Use it to show a page that needs them (login, bot check) or a confirmation."""
         return send_file_checked(cfg, sender, path, caption, my_lane)
+
+    if cfg.cloudflare_account and my_lane == "main":
+        @server.tool(structured_output=False)
+        def publish_site(folder: str, name: str) -> str:
+            """Put a folder of web files on the public internet and get back a link. The folder must be in your work
+            folder and contain index.html. Plain HTML, CSS, JavaScript and images only; there is no server code or
+            database. `name` becomes part of the address. Publishing the same name again updates the page. The owner
+            is asked first, and everything in the folder becomes public, so leave private details out."""
+            return publish_site_checked(cfg, state, sender, folder, name, state.get(task_key(my_lane)) or "?", my_lane)
+
+        @server.tool(structured_output=False)
+        def list_sites() -> str:
+            """Pages published with publish_site, with their links."""
+            return "\n".join(f"{n}: {u}" for n, u in published(state).items()) or "Nothing published yet."
+
+        @server.tool(structured_output=False)
+        def remove_site(name: str) -> str:
+            """Take a page made with publish_site offline. The owner is asked first."""
+            return unpublish_site_checked(cfg, state, sender, name, state.get(task_key(my_lane)) or "?", my_lane)
 
     server.run()
 

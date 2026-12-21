@@ -92,6 +92,7 @@ Clone it to ~/whatsapp-agent and follow AGENTS.md.
 | Link WhatsApp | To read and send as you | You, by scanning the code |
 | Gmail and Calendar | To look things up | You, at claude.ai |
 | Mac password, once | To stay awake with the lid shut. Optional | You, in a macOS box |
+| Cloudflare key | To put pages online. Optional | You, in a macOS box |
 
 It doesn't need Full Disk Access, Accessibility or screen recording.
 
@@ -107,6 +108,13 @@ It doesn't need Full Disk Access, Accessibility or screen recording.
 - *remember that I don't take calls before 10*
 
 Text **/help** for the short list of commands, **/stop** to stop it mid-task, or **/new** to start over.
+
+## Once it's working
+
+- **[Connect the right apps](docs/apps.md).** A base set of four, in the order they earn their keep.
+- **[Reach it from your main computer](docs/main-computer.md).** Free with Tailscale. Your main Claude can then look after it for you.
+- **[Give it your skills and tools](docs/skills.md).** Bring over what you already use in Claude Code.
+- **[Let it put pages online](docs/publish.md).** Text it an idea, get back a link. Free with Cloudflare.
 
 ## If something's wrong
 
@@ -125,6 +133,7 @@ Or run `claude` in that folder and say what you're seeing. It has the troublesho
 | `./kit demo` | Try it in Terminal, without linking WhatsApp |
 | `./kit doctor` | Find what's broken and how to fix it |
 | `./kit restart` / `./kit stop` | Turn it on and off |
+| `./kit skills` / `./kit tools` | See or change what it has been given |
 | `./kit update` | Get the newest version |
 | `./kit uninstall` | Remove it |
 

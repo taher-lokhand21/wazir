@@ -117,11 +117,12 @@ def claude_settings(cfg: Config) -> dict:
         "permissions": {
             "allow": ["Read", "Glob", "Grep", "WebSearch", f"Edit({tree(cfg.paths.workspace)})"],
             "deny": [f"Edit(/{f})" for f in kit_files]
-                    + [f"Edit({tree(d)})" for d in (REPO, root / "state", cfg.paths.bridge, cfg.paths.logs, AGENTS_DIR)]
+                    + [f"Edit({tree(d)})" for d in (REPO, root / "state", cfg.paths.bridge, cfg.paths.logs, cfg.paths.skills, AGENTS_DIR)]
                     + [f"Read({tree(root / 'state')})"] + [f"Read(/{f})" for f in secrets + kit_files]
                     + ["Edit(~/.claude/**)", "Edit(~/.claude.json)", "Edit(~/.zshrc)", "Edit(~/.zprofile)",
                        "Edit(~/.zshenv)", "Edit(~/.bash_profile)", "Edit(~/.ssh/**)",
                        f"Edit({tree(root / 'outbox')})"]
+                    + ["Skill(plugin-authoring)", "Skill(doctor)"]      # these change Claude Code itself
                     + [f"Read({d}/**)" for d in hidden] + [f"Read({f})" for f in hidden_files],
         },
         "hooks": {"PreToolUse": [{"matcher": "Bash|WebFetch|mcp__.*",
@@ -133,12 +134,14 @@ def claude_settings(cfg: Config) -> dict:
             "allowUnsandboxedCommands": False,
             "autoAllowBashIfSandboxed": False,
             "filesystem": {
-                "denyWrite": [str(root / d) for d in ("state", "bridge", "logs", "outbox")] + [str(f) for f in kit_files] + [str(REPO)],
+                "denyWrite": [str(root / d) for d in ("state", "bridge", "logs", "outbox", "kit-skills")] + [str(f) for f in kit_files] + [str(REPO)],
                 "denyRead": [str(root / "state")] + [str(f) for f in secrets + kit_files] + hidden + hidden_files,
             },
             "credentials": {"envVars": [{"name": n, "mode": "deny"} for n in ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")]},
         },
         "includeCoAuthoredBy": False,
+        "disableSkillShellExecution": True,      # a skill may not run commands just by being opened
+        "disableBundledSkills": True,
     }
 
 
@@ -146,7 +149,8 @@ def write_runtime_files(cfg: Config, whatsapp: bool = True) -> None:
     cfg.root.mkdir(parents=True, exist_ok=True)
     cfg.root.chmod(0o700)
     raw = {k: getattr(cfg, k) for k in ("owner", "reply_to", "bridge_port", "provider", "model", "effort",
-                                        "quick_model", "quick_effort", "quick_lane", "chrome", "approval_timeout_s")}
+                                        "quick_model", "quick_effort", "quick_lane", "chrome", "approval_timeout_s",
+                                        "cloudflare_account")}
     if not cfg.paths.config.exists():
         write_private(cfg.paths.config, json.dumps(raw | {"self_jids": sorted(cfg.self_jids)}, indent=2) + "\n")
     write_private(cfg.paths.mcp, json.dumps(mcp_config(cfg, whatsapp), indent=2) + "\n")

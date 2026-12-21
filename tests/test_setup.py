@@ -44,7 +44,7 @@ def test_a_stray_api_key_never_reaches_a_plan_run(cfg):
     assert env["ANTHROPIC_BASE_URL"] == "https://openrouter.ai/api" and env["ANTHROPIC_AUTH_TOKEN"] == "or-key"
     assert env["ANTHROPIC_API_KEY"] == "" and env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] == "a/b"
     assert environment(replace(cfg, provider="ollama"), base)["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:11434"
-    with pytest.raises(RuntimeError, match="./kit key"):
+    with pytest.raises(RuntimeError, match="./kit key openrouter"):
         environment(replace(cfg, provider="openrouter"), base, key=lambda: "")
 
 

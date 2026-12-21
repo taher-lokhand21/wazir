@@ -111,6 +111,8 @@ def run(cfg: Config) -> int:
         demo.paths.workspace.mkdir(parents=True, exist_ok=True)
         if cfg.paths.about_me.exists():
             shutil.copy(cfg.paths.about_me, demo.paths.about_me)
+        if cfg.paths.skills.exists():
+            shutil.copytree(cfg.paths.skills, demo.paths.skills)
         write_runtime_files(demo, whatsapp=False)
         router = build(demo, State(demo.paths.state_db), BridgeReader(demo.paths.messages_db),
                        BridgeSender(demo.bridge_url, demo.reply_to, token_file=demo.paths.token, react_chats=demo.self_jids))

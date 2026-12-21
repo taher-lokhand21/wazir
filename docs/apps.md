@@ -1,18 +1,41 @@
 # Which apps to connect
 
-Start with two. Add one more when you catch yourself wishing it could see something.
+This order isn't a guess. It comes from two months of logs on the setup this kit grew out of: which apps the agent reached for most, and which it hardly touched.
 
-| | App | What you get | How |
+## The base set
+
+| | Connect | Because you'll ask | How |
 |---|---|---|---|
-| **Start with** | Gmail | "Did the school reply?" Drafts, and replies once you say yes | `./kit connect` |
-| **Start with** | Google Calendar | "What's on Thursday?" Moving and creating events | `./kit connect` |
-| Next | Google Drive | Finding and reading documents | `./kit connect` |
-| Next | Chrome | Websites you're logged in to, like checking in for a flight | Below |
-| If you use them | Slack, Notion and others | Same idea | `./kit connect` |
+| **Day one** | Gmail | "Did the school reply?" It was the most used by a wide margin | `./kit connect` |
+| **Day one** | Google Calendar | "What's on Thursday, and can you move the 3pm?" | `./kit connect` |
+| **First week** | Chrome | Anything behind a login: flight check-in, bookings, orders | [Below](#chrome) |
+| **First week** | Google Drive | "Find the lease and tell me the notice period" | `./kit connect` |
 
-`./kit connect` opens [claude.ai/customize/connectors](https://claude.ai/customize/connectors). You sign in to each app there, and can disconnect it there. Two Google accounts? Add Gmail twice. Check what's connected with `./kit connect --check`.
+WhatsApp and the web are already built in. Those six cover most of what people text an assistant.
 
-These need a Claude plan. They don't work with OpenRouter or Ollama.
+## Add these if they're part of your life
+
+| If you | Connect | Because you'll ask |
+|---|---|---|
+| Have lots of calls | Your meeting notes app, such as Wispr Flow, Granola or Fireflies | "What did I promise Priya on Tuesday?" This was the biggest surprise in the logs: second only to email on the main computer |
+| Work in a team chat | Slack or Microsoft Teams | "Anything I need to answer?" |
+| Sell things | Your customer list, such as HubSpot or Attio | "When did we last talk to them?" |
+| Run a business | Your books, such as QuickBooks or Xero | "Which invoices are late?" |
+| Want to put pages online | Cloudflare | "Make an invite page and send me the link." [How](publish.md) |
+
+**Go slowly.** Add one when you catch yourself wishing for it. Every app adds instructions the model has to read: with 19 connected, each message carried about 19,800 tokens before you'd said anything, against 6,400 with none. Each one is also something a trick email could try to use.
+
+**Think twice about your bank.** If you connect one, choose a connection that can only look.
+
+## Connecting them
+
+`./kit connect` opens [claude.ai/customize/connectors](https://claude.ai/customize/connectors). Sign in to each app there; you can disconnect it there too. Two Google accounts? Add Gmail twice. Then:
+
+```bash
+./kit connect --check
+```
+
+These need a Claude plan. They don't work with OpenRouter or Ollama. For apps that aren't on that page, see [Skills and tools](skills.md).
 
 ## Chrome
 
@@ -20,16 +43,6 @@ These need a Claude plan. They don't work with OpenRouter or Ollama.
 2. Sign in to the websites you want it to use. It never types passwords; it uses the sessions you leave open.
 3. Run `./kit install --chrome`, then `./kit restart`.
 
-Leave Chrome open. When a site wants a login or shows an "are you human" check, the agent sends you a screenshot and waits.
+Leave Chrome open. When a site wants a login or shows an "are you human" check, the agent sends you a screenshot and waits. You can clear it from your phone or main computer: [how](main-computer.md#see-its-screen).
 
 **Be choosy.** Whatever Chrome is logged in to, the agent can see. Clicks in Chrome don't each ask for a "y"; Claude's own safety checks cover those, and the agent is told to stop before paying for anything. Keep your bank logged out.
-
-## Other tools
-
-If you have your own MCP servers, put them in `~/.whatsapp-agent/extra-mcp.json`, in the usual format, and run `./kit restart`:
-
-```json
-{ "mcpServers": { "notes": { "command": "/path/to/server", "args": [] } } }
-```
-
-They follow the same rule. A tool whose name says it only looks things up runs by itself. Everything else asks.

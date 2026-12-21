@@ -6,7 +6,7 @@ This repo turns a spare Mac into a personal agent its owner texts on WhatsApp. Y
 
 Everything goes through `./kit`. It is the only command you need, and `.claude/settings.json` already allows it. If your tool isn't Claude Code, ask once for permission to run `./kit` in this folder, then go. Run each `./kit` command by itself: joining it to another command with `;` or `&&` makes Claude Code stop and ask.
 
-Never ask for, type or repeat a password, API key or login code. `./kit key` and `./kit awake` open a box on the Mac's screen for those, and you never see what's typed.
+Never ask for, type or repeat a password, API key or login code. `./kit key openrouter`, `./kit key cloudflare` and `./kit awake` open a box on the Mac's screen for those, and you never see what's typed.
 
 ## Set it up
 
@@ -23,7 +23,7 @@ If they already run another WhatsApp agent on this number, it has to be turned o
 
 Then ask what name the agent should call them, and whether they want to go ahead. Stop if they don't.
 
-**3. Install.** `./kit install --name "Their Name"`. It finds their Claude plan and picks sensible models. Only if they have no paid Claude plan, read `docs/plans.md` with them and add `--brain openrouter` or `--brain ollama`; for OpenRouter run `./kit key` next.
+**3. Install.** `./kit install --name "Their Name"`. It finds their Claude plan and picks sensible models. Only if they have no paid Claude plan, read `docs/plans.md` with them and add `--brain openrouter` or `--brain ollama`; for OpenRouter run `./kit key openrouter` next.
 
 **4. Connect apps** (Claude plan only). `./kit connect` opens the page. Ask them to connect **Gmail** and **Google Calendar**, and tell you when done. Check with `./kit connect --check`. These two are enough to start.
 
@@ -36,6 +36,30 @@ Then ask what name the agent should call them, and whether they want to go ahead
 **8. Finish.** Run `./kit doctor`. Then suggest three things to text it that fit what they connected, and remind them: a 🤖 reaction means it got the message; none within a few seconds means it's down, and `./kit doctor` says why.
 
 Offer Chrome only if they ask for things that need a website login. It takes the Claude in Chrome extension and `./kit install --chrome`; see `docs/apps.md`.
+
+When they've used it for a few days, offer the next steps one at a time: more apps (`docs/apps.md`), reaching it from their main computer (`docs/main-computer.md`), their own skills (`docs/skills.md`), and publishing pages (`docs/publish.md`).
+
+## From the owner's main computer
+
+You're on their main Mac, and the agent's Mac answers to `ssh agent-mac` (or another name they gave you). Run kit commands like this:
+
+```bash
+ssh agent-mac 'cd ~/whatsapp-agent && ./kit doctor'
+```
+
+- **Checking and fixing.** `doctor`, `logs`, `restart` and `update` all work over SSH. Don't judge the Claude sign-in by running `claude` over SSH: macOS hides it from remote sessions. `./kit doctor` checks it properly.
+- **Screen-only steps.** `pair`, `key` and `awake` need the agent Mac's own screen, and say so. Ask the owner to open Screen Sharing (`vnc://` and the Mac's name).
+- **Copying skills.** Ask which ones; suggest a handful that suit someone texting from a phone, and leave out programming ones. Read each for anything private or specific to this computer, and tell the owner what you find. Then, for each:
+
+```bash
+rsync -a ~/.claude/skills/NAME agent-mac:kit-inbox/
+ssh agent-mac 'cd ~/whatsapp-agent && ./kit skills add ~/kit-inbox/NAME'
+```
+
+  Restart once at the end. If a skill needs a program, check that it's on the agent's Mac too.
+- **Copying tools.** The program has to be installed on the agent's Mac first. Add it to Claude Code there with `claude mcp add --scope user`, then `./kit tools import NAME`. Sign-ins that open a browser need the screen. Never paste a key into a command; the owner can type it there.
+- **One way only.** Never give the agent's Mac a key or password for this computer.
+- **Leave alone:** `~/.whatsapp-agent/bridge/store` and `~/.whatsapp-agent/state`. They hold the owner's WhatsApp session, messages and approvals.
 
 ## When something breaks
 
@@ -54,7 +78,7 @@ Offer Chrome only if they ask for things that need a website login. It takes the
 
 Python 3.11+, two dependencies (`mcp` and `certifi`). Run `uv run pytest` before and after a change.
 
-- `agent/router.py` reads the owner's own chat and runs the show. `runner.py` keeps Claude Code processes alive. `policy.py` decides what needs a yes. `approver.py` asks on WhatsApp. `setup.py`, `pair.py`, `doctor.py` and `cli.py` are the `./kit` commands.
+- `agent/router.py` reads the owner's own chat and runs the show. `runner.py` keeps Claude Code processes alive. `policy.py` decides what needs a yes. `approver.py` asks on WhatsApp and holds the agent's own tools. `publish.py` puts pages on Cloudflare. `skills.py` cleans and adds skills. `setup.py`, `pair.py`, `doctor.py` and `cli.py` are the `./kit` commands.
 - Settings, messages and logs live in `~/.whatsapp-agent`, never in this folder. Don't commit anything from there.
 - Tests use `PretendBridge` and a recipient that can't exist. Never point a test at a real bridge or number.
 - `policy.py` fails closed. A tool it doesn't recognise asks first. Keep it that way, and add a test for every rule you change.

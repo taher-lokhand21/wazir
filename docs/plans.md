@@ -49,7 +49,7 @@ One account, hundreds of models, pay for what you use. Buying credit costs an ex
 
 ```bash
 ./kit brain openrouter
-./kit key
+./kit key openrouter
 ./kit restart
 ```
 

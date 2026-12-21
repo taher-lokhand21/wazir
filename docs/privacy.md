@@ -25,10 +25,14 @@ Remember that your chats include other people's messages. If a conversation shou
 - **It only obeys your phone.** Orders typed on any other linked device are ignored, and you get a warning.
 - **Its shell runs in a macOS sandbox.** Commands can only write inside the agent's work folder. They can't read your SSH keys, passwords, Chrome data or the kit's own secrets, and they can't touch its settings, approvals or the WhatsApp database. macOS enforces this, whatever the command says.
 
+- **Skills lose their special powers.** A skill can ask to run programs or skip questions. The kit removes both when you add one.
+- **Publishing goes through the kit.** The agent never sees your Cloudflare key, and it can't replace a site it didn't make.
+
 ## What doesn't
 
 - **A clever trick could still leak something.** The agent can open web pages by itself, and a web address can carry a little information. On a Claude plan, Anthropic's safety check looks at each one. On the others, plain addresses open and anything with extra data in it waits for your "y". Neither is perfect.
 - **It can read most other files on the Mac,** so it can find the PDF you asked for. On a shared or work Mac, give the agent its own macOS user.
+- **Extra tools aren't sandboxed.** A tool you add with `./kit tools` runs as a normal program on the Mac.
 - **Chrome isn't sandboxed.** If you turn it on, the agent can do what a person at that browser could.
 - **A "y" is a "y".** If you approve a bad message, it's sent.
 - **WhatsApp can act on your account** for using an unofficial app.

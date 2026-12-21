@@ -20,6 +20,10 @@ def tools_text(cfg: Config) -> str:
         lines.append(f"- Apps {cfg.owner} connected at claude.ai, such as Gmail, Google Calendar and Google Drive.")
     lines.append("- The web: search and read pages." if b.web_search else
                  "- The web: read pages by address. There is no web search in this setup, so go to a likely site directly.")
+    if cfg.cloudflare_account:
+        lines.append("- Web pages: build one in your working folder, then publish_site gives you a link to share.")
+    if any(cfg.paths.skills.glob("skills/*/SKILL.md")):
+        lines.append("- Skills: instructions for particular jobs. Check them before starting a job one of them covers.")
     if cfg.chrome and b.chrome:
         lines.append("- Chrome, already signed in to the sites they use. Open your own tab and close it when done.")
     return "\n".join(lines)

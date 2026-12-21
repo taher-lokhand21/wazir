@@ -42,6 +42,7 @@ class Paths:
     token = property(lambda s: s.root / "bridge" / "store" / "api-token")
     qr = property(lambda s: s.root / "bridge" / "store" / "qr.png")
     mcp_server = property(lambda s: s.root / "bridge" / "whatsapp-mcp-server")
+    skills = property(lambda s: s.root / "kit-skills")        # laid out as a Claude Code plugin
 
 
 @dataclass(frozen=True)
@@ -57,6 +58,7 @@ class Config:
     model: str = "sonnet"
     effort: str = "medium"
     chrome: bool = False
+    cloudflare_account: str = ""          # where publish_site puts pages
     command_devices: tuple = (0,)         # WhatsApp devices allowed to give orders (0 = your phone)
     task_timeout_s: int = 45 * 60
     approval_timeout_s: int = 15 * 60

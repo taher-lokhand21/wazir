@@ -14,9 +14,9 @@ import urllib.request
 from dataclasses import replace
 from pathlib import Path
 
-from . import brains, doctor, setup
+from . import brains, doctor, keys, publish, setup, skills
 from .bridge import BridgeSender
-from .config import REPO, Config, home, load_config, load_raw, save_raw
+from .config import REPO, Config, home, load_config, load_raw, save_raw, write_private
 from .pair import Page, linked_account
 
 ICON = {"ok": "✅", "warn": "⚠️ ", "bad": "❌"}
@@ -118,6 +118,7 @@ def wait_for(test, seconds: float, every: float = 1.0) -> bool:
 
 def cmd_pair(args) -> int:
     need_mac()
+    need_screen("Scanning the code")
     cfg = load_config()
     if not cfg.paths.bridge_bin.exists():
         sys.exit("Run ./kit install first.")
@@ -196,30 +197,114 @@ def cmd_brain(args) -> int:
         sys.exit("Run ./kit install first.")
     args.name = args.port = args.chrome = None
     code = cmd_install(args)
-    if args.brain == "openrouter" and not brains.openrouter_key():
-        say("Next: ./kit key")
+    if args.brain == "openrouter" and not doctor.key_saved("openrouter"):
+        say("Next: ./kit key openrouter")
     return code
+
+
+def need_screen(what: str) -> None:
+    if doctor.over_ssh():
+        sys.exit(f"{what} has to happen on this Mac's own screen. From your main Mac, open Finder > Go > Connect to Server, "
+                 "type vnc:// and this Mac's name, and run the command in Terminal there. See docs/main-computer.md")
+
+
+def ask_secret(label: str) -> str:
+    return (dialog(f'text returned of (display dialog "Paste your {label}. It goes straight into your Mac\'s Keychain, and the agent never sees it." '
+                   'default answer "" with hidden answer with title "WhatsApp agent")') or "").strip()
 
 
 def cmd_key(args) -> int:
     need_mac()
-    key = dialog('text returned of (display dialog "Paste your OpenRouter key. It goes straight into your Mac\'s Keychain." '
-                 'default answer "" with hidden answer with title "WhatsApp agent")')
-    if not (key or "").strip():
-        say("No key entered; nothing changed.")
-        return 1
-    # -w last with no value makes `security` ask for the key, so it never shows up in the process list. In its own
-    # session it has no terminal to ask on and reads what we pass in.
-    r = subprocess.run(["/usr/bin/security", "add-generic-password", "-U", "-a", getpass.getuser(),
-                        "-s", brains.KEYCHAIN_SERVICE, "-T", "/usr/bin/security", "-w"],
-                       input=f"{key.strip()}\n{key.strip()}\n", capture_output=True, text=True, start_new_session=True)
-    ok = r.returncode == 0 and brains.openrouter_key() == key.strip()
+    need_screen("Saving a key")
+    if args.name == "openrouter":
+        secret = ask_secret("OpenRouter key")
+        if not secret:
+            say("No key entered; nothing changed.")
+            return 1
+    else:
+        if not load_raw():
+            sys.exit("Run ./kit install first.")
+        secret = ask_secret("Cloudflare API token")
+        if not secret:
+            say("No key entered; nothing changed.")
+            return 1
+        accounts = publish.Cloudflare(secret).accounts()
+        if args.account:
+            accounts = [a for a in accounts if args.account.lower() in a["name"].lower() or args.account == a["id"]]
+        if len(accounts) != 1:
+            say("That token can see " + (f"{len(accounts)} accounts: " + ", ".join(a["name"] for a in accounts) if accounts else "no matching account")
+                + '. Run it again with --account "part of the name".')
+            return 1
+        home_address = publish.Cloudflare(secret, accounts[0]["id"]).subdomain()
+        raw = load_raw()
+        raw["cloudflare_account"] = accounts[0]["id"]
+        save_raw(raw)
+        say(f"Pages will appear at NAME.{home_address}.workers.dev")
+    ok = keys.save(args.name, secret)
     say("✅ Saved in Keychain. Run ./kit restart" if ok else "❌ Keychain didn't take it. Try again.")
     return 0 if ok else 1
 
 
+def cmd_skills(args) -> int:
+    cfg = load_config()
+    if not load_raw():
+        sys.exit("Run ./kit install first.")
+    try:
+        if args.action == "add":
+            if not args.items:
+                sys.exit("Say where from: ./kit skills add FOLDER_OR_GITHUB_ADDRESS [NAME...]")
+            for skill in skills.add(cfg, args.items[0], args.items[1:]):
+                say(f"✅ {skill.name}: {skill.description[:160]}")
+            say("Skills are instructions your agent will follow, so only add ones you trust. Run ./kit restart")
+        elif args.action == "remove":
+            for name in args.items:
+                say(f"Removed {name}." if skills.remove(cfg, name) else f"There's no skill called {name}.")
+        else:
+            for skill in skills.installed(cfg):
+                say(f"{skill.name}: {skill.description[:160]}")
+            say("" if skills.installed(cfg) else "No skills yet. See docs/skills.md")
+    except skills.SkillError as e:
+        say(f"❌ Couldn't add it: {e}.")
+        return 1
+    return 0
+
+
+def cmd_tools(args) -> int:
+    """Tool servers beyond the built-in ones, kept in extra-mcp.json."""
+    cfg = load_config()
+    if not load_raw():
+        sys.exit("Run ./kit install first.")
+    path = cfg.root / "extra-mcp.json"
+    mine = json.loads(path.read_text()).get("mcpServers", {}) if path.exists() else {}
+    if args.action == "import":
+        source = Path("~/.claude.json").expanduser()
+        available = json.loads(source.read_text()).get("mcpServers", {}) if source.exists() else {}
+        available = {n: s for n, s in available.items() if n not in ("whatsapp", "agentkit")}
+        if not args.items:
+            say("Claude Code on this Mac has: " + (", ".join(available) or "none") + "\nPick with: ./kit tools import NAME...")
+            return 0
+        for name in args.items:
+            if name not in available:
+                say(f"❌ Claude Code on this Mac has no tool called {name}. Add it with: claude mcp add")
+                return 1
+            mine[name] = {k: v for k, v in available[name].items() if k in ("type", "command", "args", "env", "url", "headers")}
+            say(f"✅ {name}")
+    elif args.action == "remove":
+        for name in args.items:
+            say(f"Removed {name}." if mine.pop(name, None) else f"There's no tool called {name}.")
+    else:
+        for name, server in mine.items():
+            say(f"{name}: {server.get('url') or server.get('command')}")
+        say("" if mine else "Nothing extra yet. See docs/skills.md")
+        return 0
+    write_private(path, json.dumps({"mcpServers": mine}, indent=2) + "\n")
+    say("Run ./kit restart")
+    return 0
+
+
 def cmd_awake(args) -> int:
     need_mac()
+    need_screen("The password box")
     value = "0" if args.off else "1"
     why = "let this Mac sleep again" if args.off else "keep this Mac awake with the lid shut, so your agent can answer"
     done = dialog(f'do shell script "/usr/bin/pmset -a disablesleep {value}" with prompt "The WhatsApp agent wants to {why}." '
@@ -319,7 +404,8 @@ def cmd_uninstall(args) -> int:
     say("Stopped, and removed from login items.")
     if args.delete_data:
         shutil.rmtree(home(), ignore_errors=True)
-        subprocess.run(["/usr/bin/security", "delete-generic-password", "-s", brains.KEYCHAIN_SERVICE], capture_output=True)
+        for name in keys.SERVICES:
+            keys.forget(name)
         say(f"Deleted {home()} (settings, message copies, logs).")
     else:
         say(f"Your settings and message copies are still in {home()}. To delete those too: ./kit uninstall --delete-data")
@@ -356,7 +442,15 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("brain", choices=sorted(brains.BRAINS))
     s.add_argument("--model")
     s.add_argument("--plan", choices=sorted(brains.PLANS))
-    add("key", cmd_key, "save an OpenRouter key in Keychain")
+    s = add("key", cmd_key, "save a key in Keychain: openrouter, or cloudflare for publishing pages")
+    s.add_argument("name", choices=sorted(keys.SERVICES))
+    s.add_argument("--account", help="which Cloudflare account, if the token sees several")
+    s = add("skills", cmd_skills, "add, list or remove skills")
+    s.add_argument("action", nargs="?", choices=["list", "add", "remove"], default="list")
+    s.add_argument("items", nargs="*")
+    s = add("tools", cmd_tools, "bring over tools you've set up in Claude Code")
+    s.add_argument("action", nargs="?", choices=["list", "import", "remove"], default="list")
+    s.add_argument("items", nargs="*")
     add("hello", cmd_hello, "send yourself the welcome message again")
     add("restart", cmd_restart, "restart it, picking up changed settings")
     add("stop", cmd_stop, "turn it off")
@@ -370,7 +464,7 @@ def main(argv: list[str] | None = None) -> int:
         if str(e) == "claude":
             sys.exit("Claude Code isn't installed. Run: curl -fsSL https://claude.ai/install.sh | bash")
         raise
-    except (RuntimeError, ValueError, json.JSONDecodeError) as e:
+    except (RuntimeError, ValueError, json.JSONDecodeError, publish.PublishError) as e:
         sys.exit(f"❌ {e}")
     except KeyboardInterrupt:
         return 130

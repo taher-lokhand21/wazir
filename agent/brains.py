@@ -3,13 +3,10 @@ binary; only the environment and the model names change."""
 from __future__ import annotations
 
 import os
-import subprocess
-import sys
 from dataclasses import dataclass
 
+from . import keys
 from .config import Config
-
-KEYCHAIN_SERVICE = "whatsapp-agent-openrouter"
 
 # A leftover key in someone's shell profile would silently bill the API instead of
 # using their plan, so every one of these is cleared before the brain sets its own.
@@ -50,21 +47,13 @@ def brain(cfg: Config) -> Brain:
         raise ValueError(f"unknown provider {cfg.provider!r}; use one of {', '.join(BRAINS)}") from None
 
 
-def openrouter_key() -> str:
-    if sys.platform != "darwin":
-        return os.environ.get("OPENROUTER_API_KEY", "")
-    r = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"],
-                       capture_output=True, text=True)
-    return r.stdout.strip() if r.returncode == 0 else ""
-
-
-def environment(cfg: Config, base: dict | None = None, key=openrouter_key) -> dict:
+def environment(cfg: Config, base: dict | None = None, key=lambda: keys.read("openrouter")) -> dict:
     env = {k: v for k, v in (os.environ if base is None else base).items() if k not in _CLEAR}
     b = brain(cfg)
     if b.name == "openrouter":
         secret = key()
         if not secret:
-            raise RuntimeError("no OpenRouter key saved; run ./kit key")
+            raise RuntimeError("no OpenRouter key saved; run ./kit key openrouter")
         env.update(ANTHROPIC_BASE_URL="https://openrouter.ai/api", ANTHROPIC_AUTH_TOKEN=secret, ANTHROPIC_API_KEY="")
     elif b.name == "ollama":
         env.update(ANTHROPIC_BASE_URL="http://127.0.0.1:11434", ANTHROPIC_AUTH_TOKEN="ollama", ANTHROPIC_API_KEY="")

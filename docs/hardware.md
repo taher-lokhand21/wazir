@@ -19,7 +19,7 @@ To run models on the Mac itself, memory is what counts. See [the table in plans.
 - **Keep it plugged in** and somewhere with air around it. The lid can be shut: `./kit awake` sees to that.
 - **Give it its own macOS user** if other people use the Mac.
 - **Restarts:** the agent starts when you log in. With FileVault on, someone has to type the password after a power cut.
-- **Reach it from your phone** by turning on Screen Sharing in System Settings > General > Sharing. Useful when a website wants you to log in.
+- **Reach it from your phone or main computer,** for when a website wants you to log in: [how](main-computer.md).
 
 You can use your everyday Mac too. The agent sleeps when the Mac does.
 

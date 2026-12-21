@@ -39,9 +39,9 @@ _ASK_SHELL = re.compile(
 # The kit's own controls. Without this the agent could approve its own requests
 # or message people straight through the bridge.
 _OFF_LIMITS = re.compile(r"api-token|whatsapp\.db|agent\.db|messages\.db|claude-settings\.json|extra-mcp"
-                         r"|\.whatsapp-agent/(config|mcp|state|bridge)"
+                         r"|\.whatsapp-agent/(config|mcp|state|bridge|kit-skills)"
                          r"|/api/(send|react|creategroup|updateparticipants|setgroup)|agent\.(approver|hook|router|cli)"
-                         r"|\./kit\b|whatsapp-agent-openrouter|sqlite3?\b[^|;&]*\bapprovals\b", re.IGNORECASE)
+                         r"|\./kit\b|whatsapp-agent-(openrouter|cloudflare)|sqlite3?\b[^|;&]*\bapprovals\b", re.IGNORECASE)
 # Exact search pages, which may carry a short query. Whole sites won't do: anyone can make a page on google.com.
 SEARCH_PAGES = {("duckduckgo.com", "/"), ("html.duckduckgo.com", "/html/"), ("www.google.com", "/search"),
                 ("www.bing.com", "/search"), ("en.wikipedia.org", "/w/index.php")}
@@ -122,6 +122,8 @@ def warning(tool: str) -> str:
     w = set(words(tool)) if tool.startswith("mcp__") else set()
     if w & {"pay", "transfer", "purchase", "buy", "order"} or {"send", "money"} <= w or {"request", "money"} <= w:
         return "⚠️ This moves money."
+    if tool == f"mcp__{OWN_SERVER}__publish_site":
+        return "⚠️ Anyone with the link will be able to open this."
     if w & {"delete", "trash", "remove"}:
         return "⚠️ This deletes something."
     return ""

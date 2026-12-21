@@ -6,8 +6,10 @@ import os
 import platform
 import re
 import shutil
+import shlex
 import socket
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -16,7 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import setup
-from .brains import brain, openrouter_key
+from . import keys
+from .brains import brain
 from .config import REPO, Config
 from .pair import linked_account
 
@@ -66,7 +69,42 @@ def computer() -> list[Check]:
     return out
 
 
+def over_ssh() -> bool:
+    return bool(os.environ.get("SSH_CONNECTION"))
+
+
+def in_login_session(command: list[str], seconds: int = 20) -> str:
+    """Run something where the Mac's owner is logged in, and return what it printed.
+
+    macOS locks the Keychain for remote sessions, so over SSH a working Claude
+    sign-in looks signed out. A one-off background job sees what the agent sees."""
+    label = f"{setup.LABEL}.check.{os.getpid()}"
+    with tempfile.TemporaryDirectory(prefix="whatsapp-agent-") as tmp:
+        out = Path(tmp) / "out"
+        script = f"{shlex.join(command)} > {shlex.quote(str(out))}.part 2>/dev/null; mv {shlex.quote(str(out))}.part {shlex.quote(str(out))}; sleep 60"
+        subprocess.run(["/bin/launchctl", "submit", "-l", label, "--", "/bin/sh", "-c", script], capture_output=True)
+        try:
+            end = time.time() + seconds
+            while time.time() < end and not out.exists():
+                time.sleep(0.2)
+            return out.read_text() if out.exists() else ""
+        finally:
+            subprocess.run(["/bin/launchctl", "remove", label], capture_output=True)
+
+
+def key_saved(name: str) -> bool:
+    if not over_ssh():
+        return bool(keys.read(name))
+    find = ["/usr/bin/security", "find-generic-password", "-s", keys.SERVICES[name]]
+    return "keychain:" in in_login_session(find)          # describes the entry without its secret
+
+
 def claude_status(binary: str) -> dict:
+    if over_ssh():
+        try:
+            return json.loads(in_login_session([binary, "auth", "status", "--json"]))
+        except ValueError:
+            return {}
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")}
     try:
         r = subprocess.run([binary, "auth", "status", "--json"], capture_output=True, text=True, timeout=20, env=env)
@@ -105,8 +143,8 @@ def claude_code(cfg: Config, status: dict | None = None) -> list[Check]:
 def engine(cfg: Config) -> list[Check]:
     b = brain(cfg)
     if b.name == "openrouter":
-        return [Check("OpenRouter key", "ok", "saved in Keychain") if openrouter_key() else
-                Check("OpenRouter key", "bad", "none saved", "./kit key (a box opens on screen; paste the key there)", "you")]
+        return [Check("OpenRouter key", "ok", "saved in Keychain") if key_saved("openrouter") else
+                Check("OpenRouter key", "bad", "none saved", "./kit key openrouter (a box opens on screen; paste the key there)", "you")]
     if b.name == "ollama":
         try:
             with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=5) as r:
@@ -196,8 +234,16 @@ def always_on() -> list[Check]:
                   "./kit awake (asks for your Mac password on screen)", "you")]
 
 
+def extras(cfg: Config) -> list[Check]:
+    """Optional things, mentioned only once they're set up."""
+    if not cfg.cloudflare_account:
+        return []
+    return [Check("Cloudflare", "ok", "can publish pages") if key_saved("cloudflare") else
+            Check("Cloudflare", "bad", "the key is missing", "./kit key cloudflare", "you")]
+
+
 def everything(cfg: Config) -> list[Check]:
-    return computer() + claude_code(cfg) + engine(cfg) + running(cfg) + always_on()
+    return computer() + claude_code(cfg) + engine(cfg) + running(cfg) + extras(cfg) + always_on()
 
 
 def as_json(checks: list[Check]) -> str:

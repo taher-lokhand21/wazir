@@ -20,6 +20,7 @@ import os
 import queue
 import signal
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -63,6 +64,9 @@ def build_command(cfg: Config, resume_session: str | None, prompt: str, lane: La
     lane = lane or main_lane(cfg)
     b = brain(cfg)
     tools = lane.tools + (("WebSearch",) if b.web_search else ())
+    skills = lane.name == "main" and any(cfg.paths.skills.glob("skills/*/SKILL.md"))
+    if skills:
+        tools += ("Skill",)
     cmd = [
         cfg.claude_bin, "-p",
         "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
@@ -71,7 +75,7 @@ def build_command(cfg: Config, resume_session: str | None, prompt: str, lane: La
         "--mcp-config", str(cfg.paths.mcp),
         "--settings", str(cfg.paths.settings),
         "--setting-sources", "",            # ignore whatever plugins and hooks this computer's own setup has
-        "--disable-slash-commands",
+        *(["--plugin-dir", str(cfg.paths.skills)] if skills else ["--disable-slash-commands"]),
         "--tools", ",".join(tools),
         "--system-prompt", prompt,
         "--model", lane.model,
@@ -111,6 +115,8 @@ def default_spawn(cfg: Config, cmd: list[str], lane: Lane):
                               "WHATSAPP_AGENT_HOME": str(cfg.root)}
     # In the sandbox, curl can't reach the macOS service that knows newer certificate issuers. Give it Mozilla's list.
     env["CURL_CA_BUNDLE"] = certifi.where()
+    # A Mac without Apple's developer tools has no working python3. Lend the agent ours; it can't change it.
+    env["PATH"] = os.pathsep.join([str(Path(sys.executable).parent), env.get("PATH", "/usr/bin:/bin")])
     err = open(cfg.paths.logs / "claude.log", "a")
     try:
         return subprocess.Popen(cmd, cwd=str(cfg.paths.workspace), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
