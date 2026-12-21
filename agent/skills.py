@@ -11,10 +11,10 @@ import re
 import shutil
 import tarfile
 import tempfile
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import setup
 from .config import Config
 
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,49}")
@@ -85,9 +85,7 @@ def download(url: str, into: Path) -> Path:
         raise SkillError("use a folder on this Mac or a https://github.com/... address")
     owner, repo, branch, path = m.groups()
     archive = into / "repo.tar.gz"
-    with urllib.request.urlopen(f"https://codeload.github.com/{owner}/{repo}/tar.gz/{branch or 'HEAD'}", timeout=120) as r, \
-            open(archive, "wb") as f:
-        shutil.copyfileobj(r, f)
+    setup.download(f"https://codeload.github.com/{owner}/{repo}/tar.gz/{branch or 'HEAD'}", archive)
     with tarfile.open(archive) as t:
         t.extractall(into / "repo", filter="data")
     root = next((into / "repo").iterdir())

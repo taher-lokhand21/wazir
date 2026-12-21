@@ -10,7 +10,6 @@ import sys
 import tarfile
 import tempfile
 import time
-import urllib.request
 from dataclasses import replace
 from pathlib import Path
 
@@ -379,8 +378,7 @@ def download_kit() -> None:
     """Update a copy that start.sh downloaded without git. Settings live elsewhere, so they're untouched."""
     with tempfile.TemporaryDirectory(prefix="whatsapp-agent-") as tmp:
         archive = Path(tmp) / "kit.tar.gz"
-        with urllib.request.urlopen(KIT_URL, timeout=120) as r, open(archive, "wb") as f:
-            shutil.copyfileobj(r, f)
+        setup.download(KIT_URL, archive)
         with tarfile.open(archive) as t:
             t.extractall(tmp, filter="data")
         shutil.copytree(next(p for p in Path(tmp).iterdir() if p.is_dir()), REPO, dirs_exist_ok=True)

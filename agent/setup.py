@@ -3,6 +3,7 @@ files Claude Code reads, and two background jobs that start when you log in."""
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import platform
@@ -12,6 +13,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -35,11 +38,25 @@ AGENTS_DIR = Path("~/Library/LaunchAgents").expanduser()
 
 # ---- downloads
 
+def download(url: str, target: Path, tries: int = 4, sleep=time.sleep) -> None:
+    """Save a web address to a file, trying again when the connection drops."""
+    for attempt in range(1, tries + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as resp, open(target, "wb") as f:
+                shutil.copyfileobj(resp, f)
+            return
+        except (OSError, http.client.HTTPException) as e:
+            missing = isinstance(e, urllib.error.HTTPError) and e.code in (403, 404, 410)
+            if missing or attempt == tries:
+                why = f"it answered {e.code}" if isinstance(e, urllib.error.HTTPError) else "the connection failed"
+                raise RuntimeError(f"Couldn't download {url} ({why}). Check the internet connection and run this again.") from None
+            sleep(2 * attempt)
+
+
 def fetch(name: str, dest: Path, base: str | None = None) -> Path:
     url = f"{base or f'{BRIDGE_REPO}/releases/download/{BRIDGE_VERSION}'}/{name}"
     target = dest / name
-    with urllib.request.urlopen(url, timeout=120) as resp, open(target, "wb") as f:
-        shutil.copyfileobj(resp, f)
+    download(url, target)
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     if digest != BRIDGE_SHA256[name]:
         target.unlink()
@@ -205,7 +222,6 @@ def start_job(cfg: Config, job: str) -> None:
 
 
 def stop_job(job: str, remove: bool = False) -> None:
-    import time
     _launchctl("bootout", f"{domain()}/{label(job)}")
     for _ in range(40):                          # bootout returns before the job is really gone
         if not job_loaded(job):

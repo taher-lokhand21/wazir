@@ -100,5 +100,29 @@ def test_tampered_download_is_refused(cfg, tmp_path):
     assert not (tmp_path / name).exists()
 
 
+def test_downloads_try_again_then_say_so_plainly(tmp_path, monkeypatch):
+    import io
+    import urllib.error
+    replies = []
+
+    def urlopen(url, timeout):
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return io.BytesIO(reply)
+
+    monkeypatch.setattr(setup.urllib.request, "urlopen", urlopen)
+    waits = []
+    replies[:] = [urllib.error.URLError("nodename nor servname"), ConnectionResetError(), b"ok"]
+    setup.download("https://x.invalid/f", tmp_path / "f", sleep=waits.append)
+    assert (tmp_path / "f").read_bytes() == b"ok" and waits == [2, 4]
+    replies[:] = [urllib.error.URLError("no")] * 4
+    with pytest.raises(RuntimeError, match="connection failed.*run this again"):
+        setup.download("https://x.invalid/f", tmp_path / "f", sleep=waits.append)
+    replies[:] = [urllib.error.HTTPError("u", 404, "gone", {}, None)]
+    with pytest.raises(RuntimeError, match="answered 404"):
+        setup.download("https://x.invalid/f", tmp_path / "f", sleep=waits.append)
+
+
 def test_every_brain_has_a_label():
     assert {b.label for b in BRAINS.values()} == {"Claude plan", "OpenRouter", "Ollama (on this machine)"}
