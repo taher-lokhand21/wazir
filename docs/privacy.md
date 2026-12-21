@@ -27,7 +27,7 @@ Remember that your chats include other people's messages. If a conversation shou
 
 ## What doesn't
 
-- **A clever trick could still leak something.** The agent can open web pages by itself, and a web address can carry a little information. On a Claude plan, Anthropic's safety check looks at each one. On the others, long addresses wait for your "y". Neither is perfect.
+- **A clever trick could still leak something.** The agent can open web pages by itself, and a web address can carry a little information. On a Claude plan, Anthropic's safety check looks at each one. On the others, plain addresses open and anything with extra data in it waits for your "y". Neither is perfect.
 - **It can read most other files on the Mac,** so it can find the PDF you asked for. On a shared or work Mac, give the agent its own macOS user.
 - **Chrome isn't sandboxed.** If you turn it on, the agent can do what a person at that browser could.
 - **A "y" is a "y".** If you approve a bad message, it's sent.

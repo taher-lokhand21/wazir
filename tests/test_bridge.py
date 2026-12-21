@@ -64,25 +64,39 @@ def test_send_file_goes_to_the_one_recipient_with_marked_caption():
     assert calls == [{"recipient": FIXTURE_RECIPIENT, "message": "🤖 Store login page", "media_path": "/tmp/shot.png"}]
 
 
-def test_only_shareable_files_go_to_the_chat(cfg):
+def test_only_shareable_files_go_to_the_chat(cfg, tmp_path, monkeypatch):
+    from pathlib import Path
+
     from agent.approver import LANE_REFUSAL, send_file_checked
     from tests.conftest import FakeSender
+    person = tmp_path / "person"
+    monkeypatch.setattr(Path, "home", lambda: person)
+    monkeypatch.setattr("tempfile.gettempdir", lambda: str(person / "temp"))
     sent = []
     fake = FakeSender()
-    fake.send_file = lambda path, caption: sent.append(caption) or True
+    fake.send_file = lambda path, caption: sent.append((Path(path).name, Path(path).read_bytes())) or True
 
-    def put(path):
+    def put(path, data=b"x"):
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"x")
+        path.write_bytes(data)
         return str(path)
 
-    assert send_file_checked(cfg, fake, str(cfg.root / "missing.png"), "x").startswith("No file")
-    assert send_file_checked(cfg, fake, put(cfg.paths.workspace / "shot.png"), "mine") == "Sent."
-    assert send_file_checked(cfg, fake, put(cfg.paths.store / "chat@x" / "photo.jpg"), "photo") == "Sent."
-    for secret in (cfg.paths.token, cfg.paths.session_db, cfg.paths.config, cfg.paths.state_db):
-        assert "private" in send_file_checked(cfg, fake, put(secret), "no")
-    link = cfg.paths.workspace / "innocent.txt"
-    link.symlink_to(cfg.paths.token)
-    assert "private" in send_file_checked(cfg, fake, str(link), "no")
+    def send(path):
+        return send_file_checked(cfg, fake, path, "caption")
+
+    assert send(str(cfg.root / "missing.png")).startswith("No file") and send(str(tmp_path)).startswith("No file")
+    assert send(put(cfg.paths.workspace / "shot.png", b"mine")) == "Sent."
+    assert send(put(cfg.paths.store / "chat@x" / "photo.jpg")) == "Sent."
+    assert send(put(person / "Downloads" / "ticket.pdf")) == "Sent."
+    key = put(person / ".ssh" / "id_rsa")
+    secrets = [key, put(person / ".npmrc"), *(put(p) for p in (cfg.paths.token, cfg.paths.session_db, cfg.paths.config, cfg.paths.state_db))]
+    if (person / ".SSH").exists():                        # a Mac disk: same folder, other spelling
+        secrets += [str(person / ".SSH" / "id_rsa"), str(cfg.root.parent / cfg.root.name.upper() / "CONFIG.JSON")]
+    for i, secret in enumerate(secrets):
+        link = cfg.paths.workspace / f"innocent-{i}.txt"
+        link.symlink_to(secret)
+        for path in (secret, str(link)):
+            assert "may send from" in send(path), path
     assert send_file_checked(cfg, fake, str(cfg.paths.workspace / "shot.png"), "x", "fast") == LANE_REFUSAL
-    assert sent == ["mine", "photo"]
+    assert sent == [("shot.png", b"mine"), ("photo.jpg", b"x"), ("ticket.pdf", b"x")]
+    assert list((cfg.root / "outbox").iterdir()) == []    # copies are cleaned up

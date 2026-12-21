@@ -64,6 +64,8 @@ def install_bridge(cfg: Config, base: str | None = None) -> str:
         new = cfg.paths.bridge_bin.with_suffix(".new")
         shutil.copy(next((tmp / "bin").rglob("whatsapp-bridge")), new)
         new.chmod(0o755)
+        if sys.platform == "darwin":
+            stop_job("bridge")                   # macOS refuses to relaunch a job whose program changed underneath it
         new.replace(cfg.paths.bridge_bin)
         shutil.rmtree(cfg.paths.mcp_server, ignore_errors=True)
         shutil.copytree(next((tmp / "src").rglob("whatsapp-mcp-server")), cfg.paths.mcp_server)
@@ -108,8 +110,9 @@ def claude_settings(cfg: Config) -> dict:
     hook = f'PYTHONPATH="{REPO}" "{sys.executable}" -P -m agent.hook'
     kit_files = [root / f for f in ("config.json", "claude-settings.json", "mcp.json", "extra-mcp.json")]
     secrets = [cfg.paths.token, cfg.paths.session_db]
-    hidden = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "~/.config/gcloud", "~/Library/Keychains", "~/Library/Cookies",
-              "~/Library/Application Support/Google/Chrome"]
+    hidden = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "~/.config/gcloud", "~/.docker", "~/.kube",
+              "~/Library/Keychains", "~/Library/Cookies", "~/Library/Application Support/Google/Chrome"]
+    hidden_files = ["~/.claude/.credentials.json", "~/.netrc", "~/.npmrc", "~/.git-credentials", "~/.pypirc"]
     return {
         "permissions": {
             "allow": ["Read", "Glob", "Grep", "WebSearch", f"Edit({tree(cfg.paths.workspace)})"],
@@ -118,8 +121,8 @@ def claude_settings(cfg: Config) -> dict:
                     + [f"Read({tree(root / 'state')})"] + [f"Read(/{f})" for f in secrets + kit_files]
                     + ["Edit(~/.claude/**)", "Edit(~/.claude.json)", "Edit(~/.zshrc)", "Edit(~/.zprofile)",
                        "Edit(~/.zshenv)", "Edit(~/.bash_profile)", "Edit(~/.ssh/**)",
-                       "Read(~/.claude/.credentials.json)", "Read(~/.netrc)", "Read(~/.npmrc)"]
-                    + [f"Read({d}/**)" for d in hidden],
+                       f"Edit({tree(root / 'outbox')})"]
+                    + [f"Read({d}/**)" for d in hidden] + [f"Read({f})" for f in hidden_files],
         },
         "hooks": {"PreToolUse": [{"matcher": "Bash|WebFetch|mcp__.*",
                                   "hooks": [{"type": "command", "command": hook, "timeout": 20}]}]},
@@ -130,8 +133,8 @@ def claude_settings(cfg: Config) -> dict:
             "allowUnsandboxedCommands": False,
             "autoAllowBashIfSandboxed": False,
             "filesystem": {
-                "denyWrite": [str(root / d) for d in ("state", "bridge", "logs")] + [str(f) for f in kit_files] + [str(REPO)],
-                "denyRead": [str(root / "state")] + [str(f) for f in secrets + kit_files] + hidden,
+                "denyWrite": [str(root / d) for d in ("state", "bridge", "logs", "outbox")] + [str(f) for f in kit_files] + [str(REPO)],
+                "denyRead": [str(root / "state")] + [str(f) for f in secrets + kit_files] + hidden + hidden_files,
             },
             "credentials": {"envVars": [{"name": n, "mode": "deny"} for n in ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")]},
         },

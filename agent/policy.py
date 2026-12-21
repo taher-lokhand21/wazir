@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+from urllib.parse import urlsplit
 
 OWN_SERVER = "agentkit"
 CHROME = "mcp__claude-in-chrome__"
@@ -33,15 +34,30 @@ _ASK_SHELL = re.compile(
     r"|\bsecurity\s+[a-z]+-|(^|[;&|(\n]\s*)(ssh|nc|ncat|mail)\s"
     r"|\bgit\b[^;&|\n]*\bpush\b|\bgh\s+(?!\S+\s+(view|list|status)\b)|\brm\s+-\w*[rf]"
     # curl uploads, including bundled short options such as -sd; wget's equivalents
-    r"|\bcurl\b[^;&|]*(\s-[A-Za-z]*[dFTX]|--data|--form|--upload|--request|--json)"
-    r"|\bwget\b[^;&|]*--(post|body|method)", re.DOTALL)
+    r"|\bcurl\b.*(\s-[A-Za-z]*[dFTX]|--data|--form|--upload|--request|--json)"
+    r"|\bwget\b.*--(post|body|method)", re.DOTALL)
 # The kit's own controls. Without this the agent could approve its own requests
 # or message people straight through the bridge.
 _OFF_LIMITS = re.compile(r"api-token|whatsapp\.db|agent\.db|messages\.db|claude-settings\.json|extra-mcp"
                          r"|\.whatsapp-agent/(config|mcp|state|bridge)"
                          r"|/api/(send|react|creategroup|updateparticipants|setgroup)|agent\.(approver|hook|router|cli)"
                          r"|\./kit\b|whatsapp-agent-openrouter|sqlite3?\b[^|;&]*\bapprovals\b", re.IGNORECASE)
-MAX_PLAIN_URL = 200
+SEARCH_SITES = ("duckduckgo.com", "google.com", "bing.com", "wikipedia.org")
+
+
+def plain_address(url: str) -> bool:
+    """Short, with nothing tucked into it. Search sites may carry a short query: it goes to them, not to a trickster."""
+    try:
+        u = urlsplit(url)
+        host = (u.hostname or "").lower()
+        port = u.port
+    except ValueError:
+        return False
+    if len(url) > 200 or u.username or u.password or port not in (None, 80, 443) or u.fragment:
+        return False
+    if any(len(part) > 40 for part in host.split(".")) or any(len(part) > 80 for part in u.path.split("/")):
+        return False
+    return not u.query or any(host == s or host.endswith("." + s) for s in SEARCH_SITES)
 
 
 def words(tool: str) -> list[str]:
@@ -69,14 +85,12 @@ def check(tool: str, tool_input: dict, bridge_port: int = 0, mode: str = "") -> 
             return "ask", "This command can change this computer or send something out."
         return None, ""
     if tool == "WebFetch":
-        # An address can carry stolen text to whoever owns the site. On a Claude plan, Anthropic's check reviews
-        # each one. Elsewhere, short plain addresses open and long ones wait.
+        # An address can carry stolen text to whoever owns the site. On a Claude plan, Anthropic's check reviews each one.
         if mode == "auto":
             return None, ""
-        url = str(tool_input.get("url", ""))
-        if len(url) > MAX_PLAIN_URL:
-            return "ask", "This web address is long enough to carry your information."
-        return "allow", "A short, plain web address."
+        if plain_address(str(tool_input.get("url", ""))):
+            return "allow", "A short, plain web address."
+        return "ask", "This web address has room to carry your information."
     if not tool.startswith("mcp__") or tool.startswith(CHROME):
         return None, ""
     if tool.startswith(f"mcp__{OWN_SERVER}__"):

@@ -8,6 +8,10 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import stat
+import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -93,31 +97,61 @@ def decide(cfg, state: State, sender, tool: str, tool_input: dict, task_id: str,
 MAX_FILE_BYTES = 60 * 1024 * 1024
 
 
-PRIVATE = (".ssh", ".aws", ".gnupg", ".config", ".claude", ".claude.json", ".netrc", "Library/Keychains", "Library/Cookies",
-           "Library/Application Support/Google/Chrome", "Library/Messages")
+SHAREABLE = ("Desktop", "Documents", "Downloads", "Pictures", "Movies")     # plus the workspace, chat media and temp files
+
+
+def inside(path: Path, folder: Path) -> bool:
+    """Compare folders by identity. macOS ignores case in names, so ~/.SSH and ~/.ssh are one folder with two spellings."""
+    try:
+        target = folder.stat()
+        return any(os.path.samestat(parent.stat(), target) for parent in path.parents)
+    except OSError:
+        return False
 
 
 def sendable(path: Path, cfg) -> bool:
-    """Keep passwords, sessions and the kit's own files out of chat. Call with a resolved path, so links don't fool it."""
-    root = cfg.root.resolve()
-    if path.is_relative_to(root):
-        store = cfg.paths.store.resolve()
-        chat_media = path.is_relative_to(store) and path.parent != store
-        return path.is_relative_to(cfg.paths.workspace.resolve()) or chat_media
-    return not any(path.is_relative_to(Path.home().resolve() / p) for p in PRIVATE)
+    """Only from places people keep things to share. Everything else, including the kit's own files, stays put."""
+    if inside(path, cfg.root):
+        store = cfg.paths.store
+        chat_media = inside(path, store) and not os.path.samestat(path.parent.stat(), store.stat())
+        return inside(path, cfg.paths.workspace) or chat_media
+    slug = "".join(c if c.isalnum() else "-" for c in str(cfg.paths.workspace))
+    screenshots = Path.home() / ".claude" / "projects" / slug              # where Claude in Chrome saves them
+    folders = [Path.home() / f for f in SHAREABLE] + [Path(tempfile.gettempdir()), Path("/tmp"), screenshots]
+    return any(inside(path, f) for f in folders)
+
+
+def real_path(fd: int) -> Path:
+    """Where an already opened file really is, whatever name was used to open it."""
+    if sys.platform == "darwin":
+        import fcntl
+        return Path(os.fsdecode(fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024)).rstrip(b"\0")))
+    return Path(os.readlink(f"/proc/self/fd/{fd}"))
 
 
 def send_file_checked(cfg, sender, path: str, caption: str, lane_name: str = "main") -> str:
+    """Open once, check what was opened, then send a copy the agent can't swap in between."""
     if lane_name != "main":
         return LANE_REFUSAL
-    p = Path(path).expanduser().resolve()
-    if not p.is_file():
+    try:
+        with open(Path(path).expanduser(), "rb") as f:
+            info = os.fstat(f.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                return f"No file at {path}."
+            real = real_path(f.fileno())
+            if not sendable(real, cfg):
+                return "That file isn't somewhere the kit may send from. Copy it to your work folder first if it's safe to share."
+            if info.st_size > MAX_FILE_BYTES:
+                return "That file is over 60 MB; WhatsApp won't take it."
+            outbox = cfg.root / "outbox"
+            outbox.mkdir(mode=0o700, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=outbox) as tmp:
+                copy = Path(tmp) / real.name
+                with open(copy, "wb") as out:
+                    shutil.copyfileobj(f, out)
+                return "Sent." if sender.send_file(str(copy), caption) else "The WhatsApp bridge refused the file."
+    except OSError:
         return f"No file at {path}."
-    if not sendable(p, cfg):
-        return "That file is private to this computer, so it can't be sent."
-    if p.stat().st_size > MAX_FILE_BYTES:
-        return "That file is over 60 MB; WhatsApp won't take it."
-    return "Sent." if sender.send_file(str(p), caption) else "The WhatsApp bridge refused the file."
 
 
 def main() -> None:
