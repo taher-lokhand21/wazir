@@ -136,6 +136,8 @@ def test_the_owners_notes_and_opencodes_folder_are_guarded(cfg):
     assert str(cfg.root / "opencode") in settings["sandbox"]["filesystem"]["denyRead"]
     assert str(cfg.root / "opencode") in settings["sandbox"]["filesystem"]["denyWrite"]
     assert str(cfg.paths.about_me) in settings["sandbox"]["filesystem"]["denyWrite"]   # shell tricks can't reach it
+    from agent.setup import LEGACY_HOME
+    assert f"Read(/{LEGACY_HOME}/**)" in perms["deny"] and str(LEGACY_HOME) in settings["sandbox"]["filesystem"]["denyRead"]
     assert "Edit" in settings["hooks"]["PreToolUse"][0]["matcher"]
     assert check("Edit", {"file_path": str(cfg.paths.about_me)})[0] == "ask"
     assert check("Write", {"file_path": "/x/About-Me.md"})[0] == "ask"

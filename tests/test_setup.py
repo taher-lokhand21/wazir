@@ -166,5 +166,6 @@ def test_an_existing_wazir_folder_is_never_overwritten(tmp_path, monkeypatch):
     class Done:
         returncode = 1
 
-    setup.migrate_legacy(new, old, launchctl=lambda *a: Done())
+    notes = setup.migrate_legacy(new, old, launchctl=lambda *a: Done())
     assert (new / "keep").read_text() == "mine" and old.exists()
+    assert "rm -rf" in notes[0]

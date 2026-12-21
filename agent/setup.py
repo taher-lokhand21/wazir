@@ -136,6 +136,7 @@ def claude_settings(cfg: Config) -> dict:
             "deny": [f"Edit(/{f})" for f in kit_files]
                     + [f"Edit({tree(d)})" for d in (REPO, root / "state", cfg.paths.bridge, cfg.paths.logs, cfg.paths.skills, AGENTS_DIR)]
                     + [f"Read({tree(root / 'state')})", f"Read({tree(root / 'opencode')})", f"Edit({tree(root / 'opencode')})"]
+                    + [f"Read({tree(LEGACY_HOME)})", f"Edit({tree(LEGACY_HOME)})"]
                     + [f"Read(/{f})" for f in secrets + kit_files]
                     + ["Edit(~/.claude/**)", "Edit(~/.claude.json)", "Edit(~/.zshrc)", "Edit(~/.zprofile)",
                        "Edit(~/.zshenv)", "Edit(~/.bash_profile)", "Edit(~/.ssh/**)",
@@ -208,6 +209,9 @@ def migrate_legacy(new: Path, old: Path = LEGACY_HOME, launchctl=None) -> list[s
         for leftover in ("mcp.json", "claude-settings.json"):          # rewritten from scratch below
             (new / leftover).unlink(missing_ok=True)
         done.append(f"moved {old} to {new}")
+    elif old.is_dir():
+        done.append(f"an old {old} folder is still here, with a WhatsApp session in it. Nothing uses it now; "
+                    f"delete it with: rm -rf {old}")
     return done
 
 
