@@ -26,6 +26,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+import certifi
+
 from .brains import brain, environment
 from .config import Config
 
@@ -107,6 +109,8 @@ def default_spawn(cfg: Config, cmd: list[str], lane: Lane):
     cfg.paths.workspace.mkdir(parents=True, exist_ok=True)
     env = environment(cfg) | {"WHATSAPP_AGENT_LANE": lane.name, "WHATSAPP_AGENT_BRIDGE_PORT": str(cfg.bridge_port),
                               "WHATSAPP_AGENT_HOME": str(cfg.root)}
+    # In the sandbox, curl can't reach the macOS service that knows newer certificate issuers. Give it Mozilla's list.
+    env["CURL_CA_BUNDLE"] = certifi.where()
     err = open(cfg.paths.logs / "claude.log", "a")
     try:
         return subprocess.Popen(cmd, cwd=str(cfg.paths.workspace), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,

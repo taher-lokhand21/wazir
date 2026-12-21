@@ -95,7 +95,7 @@ Clone it to ~/whatsapp-agent and follow AGENTS.md.
 
 It doesn't need Full Disk Access, Accessibility or screen recording.
 
-**Once it's running,** lookups and drafts just happen. Sending, replying, sharing, booking, deleting, and any tool the kit doesn't recognise wait for your "y". Sharing a file with "anyone with the link" is always refused. The rules are in [policy.py](agent/policy.py), about 80 lines.
+**Once it's running,** lookups and drafts just happen. Sending, replying, sharing, booking, deleting, and any tool the kit doesn't recognise wait for your "y". Sharing a file with "anyone with the link" is always refused. The rules are in [policy.py](agent/policy.py), one short file. Shell commands also run in a macOS sandbox that keeps them out of the rest of your Mac. ([What protects you, and what doesn't](docs/privacy.md#what-protects-you))
 
 ## Things to text it
 

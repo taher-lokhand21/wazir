@@ -3,7 +3,7 @@ name = "whatsapp-agent"
 version = "0.1.0"
 description = "A personal agent on your own computer that you text on WhatsApp. Runs on Claude Code."
 requires-python = ">=3.11"
-dependencies = ["mcp>=1.20,<2"]
+dependencies = ["mcp>=1.20,<2", "certifi"]
 
 [dependency-groups]
 dev = ["pytest>=8"]

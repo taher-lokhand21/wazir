@@ -9,7 +9,8 @@ from .policy import check
 
 
 def respond(event: dict, bridge_port: int) -> dict | None:
-    decision, reason = check(str(event.get("tool_name", "")), event.get("tool_input") or {}, bridge_port)
+    decision, reason = check(str(event.get("tool_name", "")), event.get("tool_input") or {}, bridge_port,
+                             str(event.get("permission_mode", "")))
     if decision is None:
         return None
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision,

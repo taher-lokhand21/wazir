@@ -93,13 +93,31 @@ def decide(cfg, state: State, sender, tool: str, tool_input: dict, task_id: str,
 MAX_FILE_BYTES = 60 * 1024 * 1024
 
 
-def send_file_checked(sender, path: str, caption: str) -> str:
-    p = Path(path).expanduser()
+PRIVATE = (".ssh", ".aws", ".gnupg", ".config", ".claude", ".claude.json", ".netrc", "Library/Keychains", "Library/Cookies",
+           "Library/Application Support/Google/Chrome", "Library/Messages")
+
+
+def sendable(path: Path, cfg) -> bool:
+    """Keep passwords, sessions and the kit's own files out of chat. Call with a resolved path, so links don't fool it."""
+    root = cfg.root.resolve()
+    if path.is_relative_to(root):
+        store = cfg.paths.store.resolve()
+        chat_media = path.is_relative_to(store) and path.parent != store
+        return path.is_relative_to(cfg.paths.workspace.resolve()) or chat_media
+    return not any(path.is_relative_to(Path.home().resolve() / p) for p in PRIVATE)
+
+
+def send_file_checked(cfg, sender, path: str, caption: str, lane_name: str = "main") -> str:
+    if lane_name != "main":
+        return LANE_REFUSAL
+    p = Path(path).expanduser().resolve()
     if not p.is_file():
         return f"No file at {path}."
+    if not sendable(p, cfg):
+        return "That file is private to this computer, so it can't be sent."
     if p.stat().st_size > MAX_FILE_BYTES:
         return "That file is over 60 MB; WhatsApp won't take it."
-    return "Sent." if sender.send_file(str(p.resolve()), caption) else "The WhatsApp bridge refused the file."
+    return "Sent." if sender.send_file(str(p), caption) else "The WhatsApp bridge refused the file."
 
 
 def main() -> None:
@@ -121,7 +139,7 @@ def main() -> None:
     def send_me_file(path: str, caption: str = "") -> str:
         """Send a file (screenshot, PDF, boarding pass, receipt) to the owner's own WhatsApp chat.
         Use it to show a page that needs them (login, bot check) or a confirmation."""
-        return send_file_checked(sender, path, caption)
+        return send_file_checked(cfg, sender, path, caption, my_lane)
 
     server.run()
 

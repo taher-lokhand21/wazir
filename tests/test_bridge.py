@@ -64,14 +64,25 @@ def test_send_file_goes_to_the_one_recipient_with_marked_caption():
     assert calls == [{"recipient": FIXTURE_RECIPIENT, "message": "🤖 Store login page", "media_path": "/tmp/shot.png"}]
 
 
-def test_send_file_checked(tmp_path):
-    from agent.approver import send_file_checked
+def test_only_shareable_files_go_to_the_chat(cfg):
+    from agent.approver import LANE_REFUSAL, send_file_checked
     from tests.conftest import FakeSender
     sent = []
     fake = FakeSender()
-    fake.send_file = lambda path, caption: sent.append((path, caption)) or True
-    assert send_file_checked(fake, str(tmp_path / "missing.png"), "x").startswith("No file")
-    f = tmp_path / "shot.png"
-    f.write_bytes(b"png")
-    assert send_file_checked(fake, str(f), "cart") == "Sent."
-    assert sent == [(str(f), "cart")]
+    fake.send_file = lambda path, caption: sent.append(caption) or True
+
+    def put(path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+        return str(path)
+
+    assert send_file_checked(cfg, fake, str(cfg.root / "missing.png"), "x").startswith("No file")
+    assert send_file_checked(cfg, fake, put(cfg.paths.workspace / "shot.png"), "mine") == "Sent."
+    assert send_file_checked(cfg, fake, put(cfg.paths.store / "chat@x" / "photo.jpg"), "photo") == "Sent."
+    for secret in (cfg.paths.token, cfg.paths.session_db, cfg.paths.config, cfg.paths.state_db):
+        assert "private" in send_file_checked(cfg, fake, put(secret), "no")
+    link = cfg.paths.workspace / "innocent.txt"
+    link.symlink_to(cfg.paths.token)
+    assert "private" in send_file_checked(cfg, fake, str(link), "no")
+    assert send_file_checked(cfg, fake, str(cfg.paths.workspace / "shot.png"), "x", "fast") == LANE_REFUSAL
+    assert sent == ["mine", "photo"]

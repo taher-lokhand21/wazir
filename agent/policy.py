@@ -1,8 +1,13 @@
 """What the agent may do by itself, what waits for your "y", and what it may never do.
 
-A PreToolUse hook (hook.py) asks this file about every shell command and every
-connected-app tool. New tools work without editing a list: the tool's name is
-split into words, and anything that isn't clearly a lookup waits for you.
+A PreToolUse hook (hook.py) asks this file about every shell command, web page
+and connected-app tool. New tools work without editing a list: a tool runs by
+itself only if its name starts with a lookup word like "get" or "search".
+Everything else waits for you.
+
+Matching text can't catch every shell trick, so it is only the first layer. The
+shell also runs in a macOS sandbox (setup.py) that can't write outside the
+agent's own folder or read the kit's secrets, whatever the command looks like.
 """
 from __future__ import annotations
 
@@ -12,26 +17,31 @@ import re
 OWN_SERVER = "agentkit"
 CHROME = "mcp__claude-in-chrome__"
 
-READ = set("""get list search read find fetch query view show check lookup describe count status whoami suggest
-resolve browse download recent info""".split())
+READ = set("""get list search read find fetch query view show check lookup describe count whoami suggest
+resolve browse download""".split())
 WRITE = set("""send reply forward post publish share unshare delete trash remove archive create update edit write
 append insert move rename copy cancel respond rsvp accept decline invite pay transfer request purchase buy book order
 execute exec run upload merge schedule add set upsert assign label unlabel mark react join leave call start stop pause
-resume approve submit sign import sync disconnect connect revoke grant clear replace batch""".split())
+resume approve submit sign import sync disconnect connect revoke grant clear replace batch modify change save reset
+enable disable toggle drop unsubscribe subscribe close reopen reserve checkout""".split())
 # "always" would hand a hijacked agent a way to message people, spend money or destroy things unseen.
 NEVER_ALWAYS = set("""send reply forward post publish share delete trash remove pay transfer purchase buy book order
 execute exec run call""".split())
 
 _ASK_SHELL = re.compile(
-    r"\b(osascript|sudo|launchctl|crontab|pmset|sendmail|scp|rsync)\b|\bdefaults\s+write\b"
+    r"\b(osascript|sudo|launchctl|crontab|pmset|sendmail|scp|rsync|sftp|telnet|ftp)\b|\bdefaults\s+write\b"
     r"|\bsecurity\s+[a-z]+-|(^|[;&|(\n]\s*)(ssh|nc|ncat|mail)\s"
-    r"|\bgit\s+push\b|\bgh\s+(?!\S+\s+(view|list|status)\b)|\brm\s+-\w*[rf]"
-    r"|\bcurl\b.*(\s-X|\s-d|\s-F|\s-T|--data|--form|--upload|--request|--json)")
+    r"|\bgit\b[^;&|\n]*\bpush\b|\bgh\s+(?!\S+\s+(view|list|status)\b)|\brm\s+-\w*[rf]"
+    # curl uploads, including bundled short options such as -sd; wget's equivalents
+    r"|\bcurl\b[^;&|]*(\s-[A-Za-z]*[dFTX]|--data|--form|--upload|--request|--json)"
+    r"|\bwget\b[^;&|]*--(post|body|method)", re.DOTALL)
 # The kit's own controls. Without this the agent could approve its own requests
 # or message people straight through the bridge.
-_OFF_LIMITS = re.compile(r"api-token|whatsapp\.db|agent\.db|claude-settings\.json|\.whatsapp-agent/(config|mcp|state)"
+_OFF_LIMITS = re.compile(r"api-token|whatsapp\.db|agent\.db|messages\.db|claude-settings\.json|extra-mcp"
+                         r"|\.whatsapp-agent/(config|mcp|state|bridge)"
                          r"|/api/(send|react|creategroup|updateparticipants|setgroup)|agent\.(approver|hook|router|cli)"
                          r"|\./kit\b|whatsapp-agent-openrouter|sqlite3?\b[^|;&]*\bapprovals\b", re.IGNORECASE)
+MAX_PLAIN_URL = 200
 
 
 def words(tool: str) -> list[str]:
@@ -40,15 +50,33 @@ def words(tool: str) -> list[str]:
     return [w for w in re.split(r"[^a-z0-9]+", name.lower()) if w]
 
 
-def check(tool: str, tool_input: dict, bridge_port: int = 0) -> tuple[str | None, str]:
+def lookup_only(tool: str) -> bool:
+    """True when the name leads with a lookup verb and no other word suggests a change."""
+    w = words(tool)
+    server = words(tool.split("__")[1].replace("__", "_"))
+    while len(w) > 1 and w[0] in server:         # slack_read_channel -> read_channel
+        w = w[1:]
+    return bool(w) and w[0] in READ and not set(w) & WRITE
+
+
+def check(tool: str, tool_input: dict, bridge_port: int = 0, mode: str = "") -> tuple[str | None, str]:
     """Returns (decision, reason): "allow", "ask", "deny", or None to leave it to Claude Code's own rules."""
     if tool == "Bash":
         command = str(tool_input.get("command", ""))
         if _OFF_LIMITS.search(command) or (bridge_port and re.search(rf"(127\.0\.0\.1|localhost|\[::1\]):{bridge_port}\b", command)):
             return "deny", "That touches the agent's own controls. Use the WhatsApp tools, or tell the owner what is broken."
-        if _ASK_SHELL.search(command):
+        if _ASK_SHELL.search(command.replace("\\\n", " ")):
             return "ask", "This command can change this computer or send something out."
         return None, ""
+    if tool == "WebFetch":
+        # An address can carry stolen text to whoever owns the site. On a Claude plan, Anthropic's check reviews
+        # each one. Elsewhere, short plain addresses open and long ones wait.
+        if mode == "auto":
+            return None, ""
+        url = str(tool_input.get("url", ""))
+        if len(url) > MAX_PLAIN_URL:
+            return "ask", "This web address is long enough to carry your information."
+        return "allow", "A short, plain web address."
     if not tool.startswith("mcp__") or tool.startswith(CHROME):
         return None, ""
     if tool.startswith(f"mcp__{OWN_SERVER}__"):
@@ -58,17 +86,17 @@ def check(tool: str, tool_input: dict, bridge_port: int = 0) -> tuple[str | None
         return "deny", "Sharing with anyone who has the link is blocked. Share with named people instead."
     if "draft" in w and w[0] in ("create", "update", "draft") and not {"send", "delete"} & set(w):
         return "allow", "A draft stays in the owner's own account."
+    if lookup_only(tool):
+        return "allow", "Lookup only."
     if set(w) & WRITE:
         return "ask", "This sends, changes or deletes something."
-    if set(w) & READ:
-        return "allow", "Lookup only."
     return "ask", "The kit doesn't recognise this tool, so it asks."
 
 
 def can_always(tool: str) -> bool:
     if tool.startswith("mcp__"):
         return not set(words(tool)) & NEVER_ALWAYS
-    return tool in ("WebFetch", "WebSearch", "Read", "Glob", "Grep")
+    return tool in ("WebSearch", "Read", "Glob", "Grep")
 
 
 def warning(tool: str) -> str:

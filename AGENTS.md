@@ -52,10 +52,11 @@ Offer Chrome only if they ask for things that need a website login. It takes the
 
 ## Working on the code
 
-Python 3.11+, one dependency (`mcp`). Run `uv run pytest` before and after a change.
+Python 3.11+, two dependencies (`mcp` and `certifi`). Run `uv run pytest` before and after a change.
 
 - `agent/router.py` reads the owner's own chat and runs the show. `runner.py` keeps Claude Code processes alive. `policy.py` decides what needs a yes. `approver.py` asks on WhatsApp. `setup.py`, `pair.py`, `doctor.py` and `cli.py` are the `./kit` commands.
 - Settings, messages and logs live in `~/.whatsapp-agent`, never in this folder. Don't commit anything from there.
 - Tests use `PretendBridge` and a recipient that can't exist. Never point a test at a real bridge or number.
 - `policy.py` fails closed. A tool it doesn't recognise asks first. Keep it that way, and add a test for every rule you change.
+- Safety has two layers: `policy.py` reads the request, and the sandbox in `setup.py` holds even when a command is disguised. The agent can write to `~/.whatsapp-agent/workspace`, so never load code or settings from there.
 - Everyone who installs this trusts it with their messages. Prefer the boring, small change.

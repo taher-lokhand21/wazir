@@ -67,7 +67,11 @@ def test_runtime_files(cfg):
     servers = json.loads(cfg.paths.mcp.read_text())["mcpServers"]
     assert set(servers) == {"agentkit", "whatsapp", "mine"} and servers["agentkit"]["command"] != "evil"
     s = json.loads(cfg.paths.settings.read_text())
-    assert s["hooks"]["PreToolUse"][0]["matcher"] == "Bash|mcp__.*"
+    assert s["hooks"]["PreToolUse"][0]["matcher"] == "Bash|WebFetch|mcp__.*"
+    box = s["sandbox"]
+    assert box["enabled"] and box["failIfUnavailable"] and box["allowUnsandboxedCommands"] is False
+    assert str(cfg.paths.bridge) in box["filesystem"]["denyWrite"] and str(cfg.paths.token) in box["filesystem"]["denyRead"]
+    assert f"Edit(/{cfg.root}/extra-mcp.json)" in s["permissions"]["deny"] and "WebFetch" not in s["permissions"]["allow"]
     assert any("api-token" in d for d in s["permissions"]["deny"]) and "Bash" not in s["permissions"]["allow"]
     assert cfg.paths.about_me.exists() and oct(cfg.root.stat().st_mode)[-3:] == "700"
 

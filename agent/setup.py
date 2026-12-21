@@ -84,9 +84,10 @@ def find(program: str) -> str:
 # ---- files Claude Code reads
 
 def mcp_config(cfg: Config, whatsapp: bool = True) -> dict:
-    env = {"PYTHONPATH": str(REPO), "WHATSAPP_AGENT_HOME": str(cfg.root),
+    # PYTHONSAFEPATH: Python must not load code from the folder it starts in, because the agent can write there.
+    env = {"PYTHONPATH": str(REPO), "PYTHONSAFEPATH": "1", "WHATSAPP_AGENT_HOME": str(cfg.root),
            "WHATSAPP_AGENT_LANE": "${WHATSAPP_AGENT_LANE:-main}"}
-    servers = {policy.OWN_SERVER: {"command": sys.executable, "args": ["-m", "agent.approver"], "env": env}}
+    servers = {policy.OWN_SERVER: {"command": sys.executable, "args": ["-P", "-m", "agent.approver"], "env": env}}
     if whatsapp:
         servers["whatsapp"] = {
             "command": str(cfg.paths.mcp_server / ".venv" / "bin" / "python"),
@@ -102,20 +103,38 @@ def mcp_config(cfg: Config, whatsapp: bool = True) -> dict:
 def claude_settings(cfg: Config) -> dict:
     def tree(p: Path) -> str:
         return f"/{p}/**"                        # Claude Code spells absolute paths with a leading //
-    root, store = cfg.root, cfg.paths.store
-    hook = f'PYTHONPATH="{REPO}" "{sys.executable}" -m agent.hook'
+    root = cfg.root
+    # -P: see mcp_config. Without it, a file the agent saves as agent/hook.py would replace this check.
+    hook = f'PYTHONPATH="{REPO}" "{sys.executable}" -P -m agent.hook'
+    kit_files = [root / f for f in ("config.json", "claude-settings.json", "mcp.json", "extra-mcp.json")]
+    secrets = [cfg.paths.token, cfg.paths.session_db]
+    hidden = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "~/.config/gcloud", "~/Library/Keychains", "~/Library/Cookies",
+              "~/Library/Application Support/Google/Chrome"]
     return {
         "permissions": {
-            "allow": ["Read", "Glob", "Grep", "WebSearch", "WebFetch", f"Edit({tree(cfg.paths.workspace)})"],
-            "deny": [f"Edit({tree(REPO)})", f"Edit(/{cfg.paths.config})", f"Edit(/{cfg.paths.settings})",
-                     f"Edit(/{cfg.paths.mcp})", f"Edit({tree(root / 'state')})", f"Edit({tree(cfg.paths.bridge)})",
-                     f"Read({tree(root / 'state')})", f"Read(/{cfg.paths.token})", f"Read(/{cfg.paths.session_db})",
-                     f"Edit({tree(AGENTS_DIR)})", "Edit(~/.claude/**)", "Edit(~/.claude.json)",
-                     "Edit(~/.zshrc)", "Edit(~/.zprofile)", "Edit(~/.bash_profile)", "Edit(~/.ssh/**)",
-                     "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.claude/.credentials.json)",
-                     "Read(~/Library/Keychains/**)"],
+            "allow": ["Read", "Glob", "Grep", "WebSearch", f"Edit({tree(cfg.paths.workspace)})"],
+            "deny": [f"Edit(/{f})" for f in kit_files]
+                    + [f"Edit({tree(d)})" for d in (REPO, root / "state", cfg.paths.bridge, cfg.paths.logs, AGENTS_DIR)]
+                    + [f"Read({tree(root / 'state')})"] + [f"Read(/{f})" for f in secrets + kit_files]
+                    + ["Edit(~/.claude/**)", "Edit(~/.claude.json)", "Edit(~/.zshrc)", "Edit(~/.zprofile)",
+                       "Edit(~/.zshenv)", "Edit(~/.bash_profile)", "Edit(~/.ssh/**)",
+                       "Read(~/.claude/.credentials.json)", "Read(~/.netrc)", "Read(~/.npmrc)"]
+                    + [f"Read({d}/**)" for d in hidden],
         },
-        "hooks": {"PreToolUse": [{"matcher": "Bash|mcp__.*", "hooks": [{"type": "command", "command": hook, "timeout": 20}]}]},
+        "hooks": {"PreToolUse": [{"matcher": "Bash|WebFetch|mcp__.*",
+                                  "hooks": [{"type": "command", "command": hook, "timeout": 20}]}]},
+        # The layer that doesn't depend on reading the command: macOS itself keeps the shell inside the workspace.
+        "sandbox": {
+            "enabled": True,
+            "failIfUnavailable": True,
+            "allowUnsandboxedCommands": False,
+            "autoAllowBashIfSandboxed": False,
+            "filesystem": {
+                "denyWrite": [str(root / d) for d in ("state", "bridge", "logs")] + [str(f) for f in kit_files] + [str(REPO)],
+                "denyRead": [str(root / "state")] + [str(f) for f in secrets + kit_files] + hidden,
+            },
+            "credentials": {"envVars": [{"name": n, "mode": "deny"} for n in ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")]},
+        },
         "includeCoAuthoredBy": False,
     }
 
