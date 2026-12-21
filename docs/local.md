@@ -44,13 +44,40 @@ Intel Macs run models on the processor only. Too slow to be useful.
 | Shell commands | Yes, in a sandbox | None. OpenCode has no sandbox, so the kit hides the shell |
 | Approvals on WhatsApp | Yes | Yes, the same rules from [policy.py](../agent/policy.py) |
 | Quick lane for simple questions | Yes, from 12 GB | No |
-| Typical answer | 5 to 60 seconds | 1 to 5 minutes on an 8 GB M1 |
+| Typical answer | 16 seconds in our test | Over 4 minutes on an 8 GB M1, and often none |
 
 Every tool request goes through the kit. OpenCode is set to ask about everything, and the kit answers each request with the same rules the Claude version uses: lookups go ahead, sends wait for your "y", the kit's own controls are refused. OpenCode is never told "always"; the kit keeps that list. File reads are checked too. A read that leads outside the agent's folder, through a shortcut (symlink) or otherwise, is refused. So is a read beside a file named AGENTS.md, because OpenCode would take that file as instructions.
 
 ## How much worse is it
 
-<!-- filled in from the eval -->
+A lot, on a small Mac. We took 14 requests from one owner's real week and ran them through both setups with the same tools: the owner's WhatsApp, their Gmail accounts, and web pages by address. Anything that would send or change something was refused, as a dry run. A separate grader scored each answer from 0 to 2 without knowing which setup wrote it, and checked disputed facts against the real inbox and chats.
+
+| | Claude Opus, on a Claude plan | Qwen 3.5 4B, on an 8 GB M1 MacBook Air |
+|---|---|---|
+| Score | 24 of 28 | 4 of 28 |
+| Fully right | 11 of 14 | None |
+| No answer at all | None | 8 of 14, five of them stopped at the 7-minute limit |
+| Typical time per request | 16 seconds | 4 minutes 38 seconds |
+| All 14 | 6 minutes | 65 minutes |
+
+| Kind of request | Claude Opus | Qwen 3.5 4B |
+|---|---|---|
+| Find something in email (4) | 8 of 8 | 3 of 8 |
+| Find something in WhatsApp (2) | 2 of 4 | 0 of 4 |
+| Text or email someone (3) | 6 of 6 | 0 of 6 |
+| Plan something from web pages (2) | 2 of 4 | 0 of 4 |
+| Write something, or give advice (2) | 4 of 4 | 1 of 4 |
+| Search email across several steps (1) | 2 of 2 | 0 of 2 |
+
+What went wrong for the small model:
+
+- **It ran out of time.** Email searches fill its memory of the conversation fast; one request grew to 30,000 tokens. The M1 reads about 150 tokens a second, so every step re-reads for minutes.
+- **It never tried to send.** On all three requests to text or email someone, it stopped before asking for a yes.
+- **It made things up twice.** It said a meeting was declined when the email accepted it, and it said it had drafted an email after the draft was refused.
+
+Both setups missed one WhatsApp question the same way: the person's newest messages were in a second chat under WhatsApp's newer "@lid" IDs. The instructions now tell both to look there.
+
+This was the smallest model on the smallest Mac, and the Air was also running its owner's everyday agent, with 3 to 5 GB swapped to disk. An earlier run on the same Mac, lost before grading, took about 2 minutes a request. We haven't measured the bigger models in the table above. If you try one, the numbers would make a good [issue](https://github.com/taher-lokhand21/wazir/issues).
 
 ## Making it faster
 

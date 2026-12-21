@@ -125,7 +125,7 @@ Text **/help** for the short list of commands, **/stop** to stop it mid-task, or
 - **[Reach it from your main computer](docs/main-computer.md).** Free with Tailscale. Your main Claude can then look after it for you.
 - **[Give it your skills and tools](docs/skills.md).** Bring over what you already use in Claude Code.
 - **[Let it put pages online](docs/publish.md).** Text it an idea, get back a link. Free with Cloudflare.
-- **[Run it fully local](docs/local.md).** Nothing leaves your Mac. Slower, and noticeably less capable.
+- **[Run it fully local](docs/local.md).** Nothing leaves your Mac. On an 8 GB Mac it scored 4 of 28 in our test, against Claude's 24.
 
 ## If something's wrong
 
