@@ -14,6 +14,7 @@ import os
 import re
 import secrets
 import stat
+import sys
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -46,10 +47,23 @@ class File:
         return kind + "; charset=utf-8" if kind.startswith("text/") else kind
 
 
+def real_path(fd: int) -> Path:
+    """Where an already opened file really is, whatever name was used to open it."""
+    if sys.platform == "darwin":
+        import fcntl
+        return Path(os.fsdecode(fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024)).rstrip(b"\0")))
+    return Path(os.readlink(f"/proc/self/fd/{fd}"))
+
+
 def snapshot(folder: Path) -> list[File]:
     """Read the site into memory. Links are skipped, so a page can't smuggle out a file from elsewhere on the Mac."""
     files: list[File] = []
     total = 0
+    top = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        base = real_path(top)
+    finally:
+        os.close(top)
     for root, dirs, names in os.walk(folder, followlinks=False):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         for name in sorted(names):
@@ -64,6 +78,8 @@ def snapshot(folder: Path) -> list[File]:
                 info = os.fstat(f.fileno())
                 if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
                     continue
+                if not real_path(f.fileno()).is_relative_to(base):
+                    continue                      # a folder was swapped for a link while we were reading
                 if info.st_size > MAX_FILE:
                     raise PublishError(f"{name} is over 25 MB, Cloudflare's limit for one file.")
                 data = f.read()

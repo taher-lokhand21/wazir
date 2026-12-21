@@ -10,7 +10,6 @@ import json
 import os
 import shutil
 import stat
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -123,14 +122,6 @@ def sendable(path: Path, cfg) -> bool:
     return any(inside(path, f) for f in folders)
 
 
-def real_path(fd: int) -> Path:
-    """Where an already opened file really is, whatever name was used to open it."""
-    if sys.platform == "darwin":
-        import fcntl
-        return Path(os.fsdecode(fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024)).rstrip(b"\0")))
-    return Path(os.readlink(f"/proc/self/fd/{fd}"))
-
-
 def send_file_checked(cfg, sender, path: str, caption: str, lane_name: str = "main") -> str:
     """Open once, check what was opened, then send a copy the agent can't swap in between."""
     if lane_name != "main":
@@ -140,7 +131,7 @@ def send_file_checked(cfg, sender, path: str, caption: str, lane_name: str = "ma
             info = os.fstat(f.fileno())
             if not stat.S_ISREG(info.st_mode):
                 return f"No file at {path}."
-            real = real_path(f.fileno())
+            real = publish.real_path(f.fileno())
             if not sendable(real, cfg):
                 return "That file isn't somewhere the kit may send from. Copy it to your work folder first if it's safe to share."
             if info.st_size > MAX_FILE_BYTES:

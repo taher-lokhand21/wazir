@@ -150,6 +150,24 @@ def test_snapshot_leaves_out_links_and_hidden_files(site, tmp_path):
     assert [f.path for f in publish.snapshot(site)] == ["/index.html"]
 
 
+def test_a_folder_swapped_for_a_link_mid_read_is_left_out(site, tmp_path, monkeypatch):
+    private = tmp_path / "private"
+    private.mkdir()
+    (private / "id_rsa").write_text("key")
+    (site / "img").mkdir()
+    (site / "img" / "id_rsa").write_text("harmless")
+    real_open = os.open
+
+    def swap_then_open(path, *args, **kw):
+        if str(path).endswith("img/id_rsa") and not (site / "img").is_symlink():
+            (site / "img").rename(tmp_path / "moved")
+            (site / "img").symlink_to(private)
+        return real_open(path, *args, **kw)
+
+    monkeypatch.setattr(os, "open", swap_then_open)
+    assert [f.path for f in publish.snapshot(site)] == ["/index.html"]
+
+
 def test_upload_follows_cloudflares_steps():
     calls = []
 
