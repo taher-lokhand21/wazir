@@ -27,6 +27,24 @@ WhatsApp and the web are already built in. Those six cover most of what people t
 
 **Think twice about your bank.** If you connect one, choose a connection that can only look.
 
+## Several Google accounts, or no Claude plan?
+
+Use [gmail-mcp](https://github.com/taher-lokhand21/gmail-mcp). It takes longer to set up than Claude's own Gmail connection, and it does more:
+
+- **Every account at once.** "Did anyone answer about the lease?" checks work and personal.
+- **Works with OpenRouter and Ollama,** which can't use Claude's connections.
+- **Edits Docs and Sheets,** and sends attachments.
+- **Clear approvals.** The question on your phone shows who an email goes to and all of its text.
+
+Follow its instructions on the agent's Mac, then:
+
+```bash
+./kit tools import gmail-mcp
+./kit restart
+```
+
+It covers Gmail and Drive. It doesn't do Google Calendar.
+
 ## Connecting them
 
 `./kit connect` opens [claude.ai/customize/connectors](https://claude.ai/customize/connectors). Sign in to each app there; you can disconnect it there too. Two Google accounts? Add Gmail twice. Then:
@@ -35,7 +53,7 @@ WhatsApp and the web are already built in. Those six cover most of what people t
 ./kit connect --check
 ```
 
-These need a Claude plan. They don't work with OpenRouter or Ollama. For apps that aren't on that page, see [Skills and tools](skills.md).
+These need a Claude plan. For apps that aren't on that page, see [Skills and tools](skills.md).
 
 ## Chrome
 

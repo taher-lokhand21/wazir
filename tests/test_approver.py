@@ -67,3 +67,11 @@ def test_always_is_only_offered_where_it_works():
     assert "always ABCD" not in request_text("ABCD", SEND, {})
     assert "always ABCD" in request_text("ABCD", "mcp__claude_ai_Google_Calendar__create_event", {})
     assert friendly_tool("Bash") == "run a command on this computer"
+
+
+def test_sending_a_draft_shows_the_whole_email():
+    text = request_text("ABCD", "mcp__gmail-mcp__send_draft", {
+        "account": "me@example.invalid", "draft_id": "r-702", "to": "mary@example.invalid", "subject": "Friday",
+        "body": "See you at noon.", "attachments": "menu.pdf"})
+    assert all(x in text for x in ("send draft (gmail-mcp)", "to: mary@example.invalid", "subject: Friday", "See you at noon.", "menu.pdf"))
+    assert "always" not in text

@@ -25,6 +25,8 @@ append insert move rename copy cancel respond rsvp accept decline invite pay tra
 execute exec run upload merge schedule add set upsert assign label unlabel mark react join leave call start stop pause
 resume approve submit sign import sync disconnect connect revoke grant clear replace batch modify change save reset
 enable disable toggle drop unsubscribe subscribe close reopen reserve checkout""".split())
+# An app's name in front of the verb, as in drive_search or sheets_get.
+APPS = set("gmail calendar drive sheets docs slides slack notion github outlook teams".split())
 # "always" would hand a hijacked agent a way to message people, spend money or destroy things unseen.
 NEVER_ALWAYS = set("""send reply forward post publish share delete trash remove pay transfer purchase buy book order
 execute exec run call""".split())
@@ -76,6 +78,8 @@ def lookup_only(tool: str) -> bool:
     w = words(tool)
     server = words(tool.split("__")[1].replace("__", "_"))
     while len(w) > 1 and w[0] in server:         # slack_read_channel -> read_channel
+        w = w[1:]
+    if len(w) > 1 and w[0] in APPS:
         w = w[1:]
     return bool(w) and w[0] in READ and not set(w) & WRITE
 

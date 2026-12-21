@@ -14,7 +14,9 @@ G, C, W = "mcp__claude_ai_Gmail__", "mcp__claude_ai_Google_Calendar__", "mcp__wh
 @pytest.mark.parametrize("tool", [
     G + "search_threads", G + "get_message", G + "create_draft", G + "list_drafts", C + "list_events", C + "suggest_time",
     W + "list_messages", W + "get_direct_chat_by_contact", W + "download_media", "mcp__claude_ai_Slack__slack_read_channel",
-    "mcp__agentkit__send_me_file", "mcp__notion__getPage"])
+    "mcp__agentkit__send_me_file", "mcp__notion__getPage", "mcp__gmail-mcp__search_emails", "mcp__gmail-mcp__get_thread",
+    "mcp__gmail-mcp__draft_email", "mcp__gmail-mcp__draft_reply", "mcp__gmail-mcp__drive_search", "mcp__gmail-mcp__drive_read",
+    "mcp__gmail-mcp__sheets_read_values", "mcp__gmail-mcp__docs_get", "mcp__gmail-mcp__slides_get", "mcp__gmail-mcp__list_drafts"])
 def test_lookups_and_drafts_just_run(tool):
     assert check(tool, {})[0] == "allow"
 
@@ -22,7 +24,8 @@ def test_lookups_and_drafts_just_run(tool):
 @pytest.mark.parametrize("tool", [
     G + "send_message", G + "reply", G + "forward", G + "trash_message", G + "delete_draft", C + "create_event",
     C + "respond_to_event", W + "send_message", W + "send_file", "mcp__claude_ai_Slack__slack_send_message_draft",
-    "mcp__gmail-mcp__send_draft", "mcp__shop__placeOrder", "mcp__bank__requestSendMoney", "mcp__notion__updatePage"])
+    "mcp__gmail-mcp__send_draft", "mcp__gmail-mcp__trash_email", "mcp__gmail-mcp__drive_upload", "mcp__gmail-mcp__drive_copy_file",
+    "mcp__gmail-mcp__sheets_write_values", "mcp__gmail-mcp__docs_batch_update", "mcp__gmail-mcp__drive_trash_file", "mcp__shop__placeOrder", "mcp__bank__requestSendMoney", "mcp__notion__updatePage"])
 def test_anything_outward_waits_for_a_yes(tool):
     assert check(tool, {})[0] == "ask"
 

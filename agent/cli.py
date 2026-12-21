@@ -288,6 +288,9 @@ def cmd_tools(args) -> int:
                 say(f"❌ Claude Code on this Mac has no tool called {name}. Add it with: claude mcp add")
                 return 1
             mine[name] = {k: v for k, v in available[name].items() if k in ("type", "command", "args", "env", "url", "headers")}
+            if name == "gmail-mcp":          # its usual folders are in Downloads, where the agent can't write
+                box = cfg.paths.workspace
+                mine[name].setdefault("env", {}).update(GMAIL_MCP_INBOX=str(box / "saved"), GMAIL_MCP_OUTBOX=str(box / "to-send"))
             say(f"✅ {name}")
     elif args.action == "remove":
         for name in args.items:

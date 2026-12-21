@@ -5,14 +5,15 @@ Three options. They all run the same agent; the difference is whose computer doe
 | | Claude plan | OpenRouter | Ollama |
 |---|---|---|---|
 | Cost | $20 to $200 a month, flat | Pay per use | Free |
-| Gmail, Calendar, Drive | Yes | No | No |
+| Gmail and Drive | Yes | With [gmail-mcp](apps.md#several-google-accounts-or-no-claude-plan) | With [gmail-mcp](apps.md#several-google-accounts-or-no-claude-plan) |
+| Google Calendar | Yes | No | No |
 | Chrome | Yes | No | No |
 | Web search | Yes | No, but it can open pages | No, but it can open pages |
 | Asks for your OK | Before anything goes out | Same, plus more shell commands | Same, plus more shell commands |
 | Where your data goes | Anthropic | OpenRouter and the model's host | Stays on your Mac |
 | Computer needed | Any Mac with macOS 13+ | Same | 24 GB of memory or more |
 
-**Pick a Claude plan unless you have a reason not to.** Gmail and Calendar only connect that way, and they're most of what makes this useful.
+**Pick a Claude plan unless you have a reason not to.** It's the only one with your calendar, Chrome and web search, and the easiest way to connect Gmail.
 
 ## Which Claude plan
 
