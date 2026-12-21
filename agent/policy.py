@@ -42,22 +42,27 @@ _OFF_LIMITS = re.compile(r"api-token|whatsapp\.db|agent\.db|messages\.db|claude-
                          r"|\.whatsapp-agent/(config|mcp|state|bridge)"
                          r"|/api/(send|react|creategroup|updateparticipants|setgroup)|agent\.(approver|hook|router|cli)"
                          r"|\./kit\b|whatsapp-agent-openrouter|sqlite3?\b[^|;&]*\bapprovals\b", re.IGNORECASE)
-SEARCH_SITES = ("duckduckgo.com", "google.com", "bing.com", "wikipedia.org")
+# Exact search pages, which may carry a short query. Whole sites won't do: anyone can make a page on google.com.
+SEARCH_PAGES = {("duckduckgo.com", "/"), ("html.duckduckgo.com", "/html/"), ("www.google.com", "/search"),
+                ("www.bing.com", "/search"), ("en.wikipedia.org", "/w/index.php")}
+_HOST = re.compile(r"[a-z0-9-]{1,40}(\.[a-z0-9-]{1,40})+")
 
 
 def plain_address(url: str) -> bool:
-    """Short, with nothing tucked into it. Search sites may carry a short query: it goes to them, not to a trickster."""
+    """Short, ordinary, and with nothing tucked into it. A trickster's page could still read a few words from the
+    path, so this narrows the leak without closing it; docs/privacy.md says so."""
+    if len(url) > 200 or not re.fullmatch(r"https?://[!-\[\]-~]+", url):       # printable ASCII, no spaces or backslashes
+        return False
     try:
         u = urlsplit(url)
-        host = (u.hostname or "").lower()
-        port = u.port
+        host, port = u.hostname or "", u.port
     except ValueError:
         return False
-    if len(url) > 200 or u.username or u.password or port not in (None, 80, 443) or u.fragment:
+    if not _HOST.fullmatch(host) or len(host) > 60 or "@" in u.netloc or port not in (None, 80, 443) or u.fragment:
         return False
-    if any(len(part) > 40 for part in host.split(".")) or any(len(part) > 80 for part in u.path.split("/")):
-        return False
-    return not u.query or any(host == s or host.endswith("." + s) for s in SEARCH_SITES)
+    if u.query:
+        return (host, u.path) in SEARCH_PAGES
+    return len(u.path) <= 100 and "%" not in u.path
 
 
 def words(tool: str) -> list[str]:

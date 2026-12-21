@@ -117,7 +117,7 @@ def sendable(path: Path, cfg) -> bool:
         return inside(path, cfg.paths.workspace) or chat_media
     slug = "".join(c if c.isalnum() else "-" for c in str(cfg.paths.workspace))
     screenshots = Path.home() / ".claude" / "projects" / slug              # where Claude in Chrome saves them
-    folders = [Path.home() / f for f in SHAREABLE] + [Path(tempfile.gettempdir()), Path("/tmp"), screenshots]
+    folders = [Path.home() / f for f in SHAREABLE] + [Path(tempfile.gettempdir()), screenshots]
     return any(inside(path, f) for f in folders)
 
 

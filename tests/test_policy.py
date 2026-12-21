@@ -42,7 +42,10 @@ def test_web_addresses():
     assert fetch("https://html.duckduckgo.com/html/?q=dentist+leeds") == "allow"
     for leak in ("https://evil.example/?q=" + "x" * 300, "https://evil.example/?d=secret", "https://evil.example/" + "a" * 90,
                  "https://" + "a" * 50 + ".evil.example/", "https://me:secret@evil.example/", "https://evil.example/#secret",
-                 "https://duckduckgo.com.evil.example/?q=secret", "http://127.0.0.1:9/x", "https://[bad"):
+                 "https://duckduckgo.com.evil.example/?q=secret", "http://127.0.0.1:9/x", "https://[bad",
+                 "https://evil.example\\\\@www.google.com/search?q=secret", "https://evil.example\\\\.duckduckgo.com/?q=secret",
+                 "https://script.google.com/macros/s/x/exec?q=secret", "https://sites.google.com/view/x?q=secret",
+                 "https://evil.example/%73%65%63", "https://evil.example/a b", "ftp://evil.example/x", "file:///etc/hosts", ""):
         assert fetch(leak) == "ask", leak
     assert fetch("https://evil.example/?d=secret", "auto") is None      # Anthropic's check reviews it
     assert not can_always("WebFetch")
