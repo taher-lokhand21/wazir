@@ -1,0 +1,204 @@
+"""Checks behind `./kit doctor`. Each one says what's wrong, how to fix it, and who can."""
+from __future__ import annotations
+
+import json
+import os
+import platform
+import re
+import shutil
+import socket
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import setup
+from .brains import brain, openrouter_key
+from .config import REPO, Config
+from .pair import linked_account
+
+MIN_CLAUDE = (2, 1, 302)
+MIN_MACOS = (13, 0)
+GB = 1024 ** 3
+
+
+@dataclass
+class Check:
+    name: str
+    status: str            # ok | warn | bad
+    detail: str
+    fix: str = ""
+    who: str = ""          # "agent" can run the fix; "you" means a person has to
+
+
+def _run(*args: str, timeout: int = 20) -> str:
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def version(text: str) -> tuple[int, ...]:
+    m = re.search(r"\d+(\.\d+)+", text)
+    return tuple(int(x) for x in m.group().split(".")) if m else ()
+
+
+def computer() -> list[Check]:
+    out = []
+    mac = version(platform.mac_ver()[0])
+    out.append(Check("macOS", "ok", ".".join(map(str, mac))) if mac >= MIN_MACOS else
+               Check("macOS", "bad", platform.mac_ver()[0] or "not a Mac", "The installer needs macOS 13 or newer. See docs/hardware.md", "you"))
+    ram = int(_run("/usr/sbin/sysctl", "-n", "hw.memsize") or 0) / GB
+    chip = _run("/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string")
+    out.append(Check("Memory", "ok" if ram >= 7.5 else "warn", f"{ram:.0f} GB, {chip}",
+                     "" if ram >= 7.5 else "4 GB works but will feel slow. Keep other apps closed.", "" if ram >= 7.5 else "you"))
+    free = shutil.disk_usage(Path.home()).free / GB
+    out.append(Check("Disk", "ok" if free > 5 else "bad", f"{free:.0f} GB free", "" if free > 5 else "Free up 5 GB.", "" if free > 5 else "you"))
+    parts = REPO.relative_to(Path.home()).parts if REPO.is_relative_to(Path.home()) else ()
+    if parts and parts[0] in ("Documents", "Desktop", "Downloads", "Library"):
+        out.append(Check("Kit folder", "bad", f"it's in ~/{parts[0]}, which macOS hides from background jobs",
+                         f"Move it: mv '{REPO}' ~/whatsapp-agent, then run ./kit install again from there.", "you"))
+    else:
+        out.append(Check("Kit folder", "ok", str(REPO)))
+    return out
+
+
+def claude_status(binary: str) -> dict:
+    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")}
+    try:
+        r = subprocess.run([binary, "auth", "status", "--json"], capture_output=True, text=True, timeout=20, env=env)
+        return json.loads(r.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+
+
+def claude_code(cfg: Config, status: dict | None = None) -> list[Check]:
+    try:
+        binary = setup.find("claude")
+    except FileNotFoundError:
+        return [Check("Claude Code", "bad", "not installed", "curl -fsSL https://claude.ai/install.sh | bash", "you")]
+    v = version(_run(binary, "--version"))
+    out = [Check("Claude Code", "ok", ".".join(map(str, v))) if v >= MIN_CLAUDE else
+           Check("Claude Code", "bad", f"{'.'.join(map(str, v)) or 'unknown version'} is too old", "claude update", "agent")]
+    if brain(cfg).name != "claude":
+        return out
+    s = claude_status(binary) if status is None else status
+    if not s.get("loggedIn"):
+        out.append(Check("Claude sign-in", "bad", "not signed in", "Run `claude` in Terminal and type /login. Pick your Claude account.", "you"))
+    elif s.get("authMethod") != "claude.ai":
+        out.append(Check("Claude sign-in", "bad", "signed in with an API key or token, so Gmail, Calendar and Chrome won't load",
+                         "Run `claude` in Terminal, type /login, and pick your Claude subscription.", "you"))
+    else:
+        out.append(Check("Claude sign-in", "ok", f"{s.get('subscriptionType') or 'Claude'} plan"))
+        try:
+            days = (datetime.fromisoformat(str(s["loginExpiresAt"]).replace("Z", "+00:00")) - datetime.now(timezone.utc)).days
+            if days < 7:
+                out.append(Check("Sign-in expiry", "warn", f"ends in {days} days", "Run `claude` in Terminal and type /login again.", "you"))
+        except (KeyError, ValueError, TypeError):
+            pass
+    return out
+
+
+def engine(cfg: Config) -> list[Check]:
+    b = brain(cfg)
+    if b.name == "openrouter":
+        return [Check("OpenRouter key", "ok", "saved in Keychain") if openrouter_key() else
+                Check("OpenRouter key", "bad", "none saved", "./kit key (a box opens on screen; paste the key there)", "you")]
+    if b.name == "ollama":
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=5) as r:
+                names = [m["name"] for m in json.load(r)["models"]]
+        except (OSError, ValueError, KeyError):
+            return [Check("Ollama", "bad", "not running", "Open the Ollama app, or install it from https://ollama.com/download", "you")]
+        if cfg.model not in names and f"{cfg.model}:latest" not in names:
+            return [Check("Ollama", "bad", f"{cfg.model} isn't downloaded", f"ollama pull {cfg.model}", "you")]
+        return [ollama_context(cfg)]
+    return []
+
+
+def ollama_context(cfg: Config) -> Check:
+    """Ollama's default context is 4k under 24 GB of memory. The agent's own instructions need more than that."""
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:11434/api/ps", timeout=5) as r:
+            loaded = {m["name"]: m.get("context_length") or 0 for m in json.load(r)["models"]}
+    except (OSError, ValueError, KeyError):
+        loaded = {}
+    size = loaded.get(cfg.model) or loaded.get(f"{cfg.model}:latest")
+    if size and size < 32_000:
+        return Check("Ollama", "bad", f"{cfg.model} only has room for {size:,} tokens",
+                     "In the Ollama app: Settings > Context length > 64k. Then ./kit restart", "you")
+    return Check("Ollama", "ok", cfg.model + (f", {size:,} tokens of room" if size else ""))
+
+
+def port_open(port: int) -> bool:
+    with socket.socket() as s:
+        s.settimeout(1)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def api_status(cfg: Config) -> int:
+    """An empty send: 400 means the bridge took our token and refused the blank message. Nothing goes out."""
+    try:
+        token = cfg.paths.token.read_text().strip()
+    except OSError:
+        return 0
+    req = urllib.request.Request(f"{cfg.bridge_url}/api/send", data=b"{}", headers={"Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+    except OSError:
+        return 0
+
+
+def log_problem(text: str) -> tuple[str, str, str] | None:
+    """The last connection message in the bridge log decides; older trouble that recovered doesn't count."""
+    marks = {"Connected to WhatsApp!": None, "Client outdated (405)": (
+        "WhatsApp wants a newer bridge", "./kit update", "agent"), "Device logged out": (
+        "your phone unlinked this computer", "./kit pair", "you")}
+    last = max(marks, key=lambda m: text.rfind(m))
+    return marks[last] if text.rfind(last) >= 0 else None
+
+
+def running(cfg: Config) -> list[Check]:
+    if not cfg.paths.bridge_bin.exists():
+        return [Check("WhatsApp bridge", "bad", "not installed", "./kit install", "agent")]
+    log = cfg.paths.logs / "bridge.log"
+    problem = log_problem(log.read_text(errors="replace")[-200_000:]) if log.exists() else None
+    account = linked_account(cfg.paths.session_db)
+    if not account or not cfg.reply_to:
+        return [Check("WhatsApp", "bad", "not linked yet", "./kit pair (you scan a code with your phone)", "you")]
+    out = [Check("WhatsApp", "bad", *problem) if problem else Check("WhatsApp", "ok", "linked")]
+    code = api_status(cfg)
+    if code == 400:
+        out.append(Check("Bridge", "ok", f"answering on port {cfg.bridge_port}"))
+    elif code == 401:
+        out.append(Check("Bridge", "bad", f"another bridge is using port {cfg.bridge_port}", "./kit install --port 8765 && ./kit restart", "agent"))
+    else:
+        out.append(Check("Bridge", "bad", "not answering", "./kit restart", "agent"))
+    try:
+        age = time.time() - int(cfg.paths.heartbeat.read_text())
+    except (OSError, ValueError):
+        age = None
+    out.append(Check("Agent", "ok", "listening") if age is not None and age < 60 else
+               Check("Agent", "bad", "not running", "./kit restart", "agent"))
+    return out
+
+
+def always_on() -> list[Check]:
+    on = re.search(r"SleepDisabled\s+1", _run("/usr/bin/pmset", "-g")) is not None
+    return [Check("Stays awake", "ok", "won't sleep, lid open or shut") if on else
+            Check("Stays awake", "warn", "this Mac can fall asleep, and the agent sleeps with it",
+                  "./kit awake (asks for your Mac password on screen)", "you")]
+
+
+def everything(cfg: Config) -> list[Check]:
+    return computer() + claude_code(cfg) + engine(cfg) + running(cfg) + always_on()
+
+
+def as_json(checks: list[Check]) -> str:
+    return json.dumps({"ready": not any(c.status == "bad" for c in checks), "checks": [asdict(c) for c in checks]}, indent=2)

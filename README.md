@@ -1,0 +1,146 @@
+# WhatsApp agent
+
+Your own assistant, running on an old Mac at home, that you text on WhatsApp.
+
+It answers in your own chat ("Message yourself"). It can read your calendar, email and WhatsApp, search the web and work with files. **Before it sends, changes or deletes anything, it asks you, and nothing happens until you text back "y".**
+
+![Two example chats: a calendar question answered straight away, and a message to a friend that waits for a yes](docs/images/chat.png)
+
+*An example conversation, drawn for this page.*
+
+## What you need
+
+- A Mac with macOS 13 or newer that can stay plugged in. An 8 GB MacBook Air is plenty. ([Which computers work](docs/hardware.md))
+- A paid Claude plan. The $20 Pro plan is the right place to start. ([Plans, and cheaper or private options](docs/plans.md))
+- WhatsApp on your phone.
+- Gmail and Google Calendar, if you want it to be useful on day one. ([Apps worth connecting](docs/apps.md))
+
+> **Before you start:** WhatsApp's terms don't allow unofficial apps, and this uses one to link your account. WhatsApp [says](https://faq.whatsapp.com/1217634902127718) it can restrict or ban accounts for that. Decide if you're comfortable linking your number.
+
+## Set it up
+
+### 1. Paste one line
+
+On the Mac, press **⌘ Space**, type **Terminal**, press Return, and paste this:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/taher-lokhand21/whatsapp-agent/main/start.sh | bash
+```
+
+It installs [Claude Code](https://claude.com/claude-code) if you don't have it, downloads this kit to `~/whatsapp-agent`, and opens Claude there. [Read the script](start.sh) first if you like; it's short.
+
+![Terminal with the start command](docs/images/start.png)
+
+### 2. Say yes to the folder
+
+Sign in with your Claude account if it asks. Then you'll see this. **"No" is already selected, so press the down arrow first**, then Return.
+
+![Claude Code asking whether to trust the folder, with Yes selected](docs/images/trust.png)
+
+### 3. Let Claude do the setup
+
+Claude checks your Mac, explains what it's about to do, and asks a few questions. Answer like you're texting someone.
+
+![Claude Code checking the Mac and explaining the setup](docs/images/setup.png)
+
+If a box offers to "teach auto mode about your environment", choose **Not now**.
+
+### 4. Connect Gmail and Calendar
+
+Claude opens [claude.ai/customize/connectors](https://claude.ai/customize/connectors). Click **Connect** next to Gmail and Google Calendar and sign in to Google. Tell Claude when you're done.
+
+### 5. Scan the code
+
+A page opens with a code on it.
+
+![The pairing page with a QR code and three steps](docs/images/pair.png)
+
+On your phone, open WhatsApp and go to Linked Devices:
+
+![Drawing of the three steps on a phone: Settings then Linked Devices, Link a device, scan the code](docs/images/phone.png)
+
+The page turns green when it works.
+
+![The pairing page saying Linked](docs/images/linked.png)
+
+### 6. Text yourself
+
+The agent says hello in your own chat. Reply to it. A 🤖 on your message means it's got it.
+
+Last thing: Claude offers to keep the Mac awake with the lid shut. A password box opens on screen for that. Then put the Mac on a shelf, plugged in.
+
+## Already use Claude Code, Codex or another agent?
+
+Paste this into it, on the Mac that will run the agent:
+
+```
+Set up https://github.com/taher-lokhand21/whatsapp-agent on this Mac for me.
+Clone it to ~/whatsapp-agent and follow AGENTS.md.
+```
+
+[AGENTS.md](AGENTS.md) gives it every step, what to ask you, and what to do when something breaks. Any agent can do the installing. The assistant itself runs on Claude Code.
+
+## The permissions, all in one place
+
+**Your setup agent needs one:** running `./kit`, the script in this folder. Everything below happens through it.
+
+| What | Why | Who says yes |
+|---|---|---|
+| Put files in `~/.whatsapp-agent` | Settings, your WhatsApp session, logs. Only your user can read them | Covered by `./kit` |
+| Download the WhatsApp bridge | [Open source](https://github.com/taher-lokhand21/whatsapp-mcp), checked against a fixed fingerprint | Covered by `./kit` |
+| Two background jobs | So it starts when you log in | Covered by `./kit` |
+| Link WhatsApp | To read and send as you | You, by scanning the code |
+| Gmail and Calendar | To look things up | You, at claude.ai |
+| Mac password, once | To stay awake with the lid shut. Optional | You, in a macOS box |
+
+It doesn't need Full Disk Access, Accessibility or screen recording.
+
+**Once it's running,** lookups and drafts just happen. Sending, replying, sharing, booking, deleting, and any tool the kit doesn't recognise wait for your "y". Sharing a file with "anyone with the link" is always refused. The rules are in [policy.py](agent/policy.py), about 80 lines.
+
+## Things to text it
+
+- *what's on tomorrow, and is it going to rain?*
+- *did the landlord ever reply about the boiler?*
+- *find three dentists near home that take new patients, with prices*
+- *move my 3pm to Thursday and tell everyone why*
+- a photo of a flyer, with *add this to my calendar*
+- *remember that I don't take calls before 10*
+
+Text **/help** for the short list of commands, **/stop** to stop it mid-task, or **/new** to start over.
+
+## If something's wrong
+
+No 🤖 on your message within a few seconds means it's down. On the Mac:
+
+```bash
+cd ~/whatsapp-agent && ./kit doctor
+```
+
+![The doctor command listing what works and how to fix what doesn't](docs/images/doctor.png)
+
+Or run `claude` in that folder and say what you're seeing. It has the troubleshooting guide.
+
+| Command | What it does |
+|---|---|
+| `./kit demo` | Try it in Terminal, without linking WhatsApp |
+| `./kit doctor` | Find what's broken and how to fix it |
+| `./kit restart` / `./kit stop` | Turn it on and off |
+| `./kit update` | Get the newest version |
+| `./kit uninstall` | Remove it |
+
+## Good to know
+
+- **What leaves your Mac:** whatever the agent reads for a task goes to the company running the model. [Where your data goes](docs/privacy.md)
+- **It can be fooled.** An email or web page can contain text written to trick an AI. The "y" step is there for that, so read what you're approving.
+- **It only takes orders from your phone.** Messages typed on WhatsApp Web or by another linked device are ignored.
+- **After a restart** someone has to log in to the Mac before it comes back.
+
+## Contributing
+
+Issues and pull requests are welcome. This is a community project with no promised support. [AGENTS.md](AGENTS.md) has notes on the code, and `uv run pytest` runs the tests without needing an account or a phone.
+
+Things that would help most: a Windows or Linux installer, reports from Intel Macs, and trying local models.
+
+## License
+
+[MIT](LICENSE). The WhatsApp bridge it downloads is a separate program under [its own license](https://github.com/taher-lokhand21/whatsapp-mcp#license-and-credits). Not affiliated with WhatsApp, Meta or Anthropic.

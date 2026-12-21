@@ -1,0 +1,61 @@
+# For the agent setting this up
+
+This repo turns a spare Mac into a personal agent its owner texts on WhatsApp. You are probably here because someone said "set me up". They may have never used a terminal. You run the commands; they do only what needs a human.
+
+## The one permission
+
+Everything goes through `./kit`. It is the only command you need, and `.claude/settings.json` already allows it. If your tool isn't Claude Code, ask once for permission to run `./kit` in this folder, then go. Run each `./kit` command by itself: joining it to another command with `;` or `&&` makes Claude Code stop and ask.
+
+Never ask for, type or repeat a password, API key or login code. `./kit key` and `./kit awake` open a box on the Mac's screen for those, and you never see what's typed.
+
+## Set it up
+
+Talk in short, plain sentences. One step at a time. Say what is about to happen before it happens.
+
+**1. Check the Mac.** Run `./kit doctor --json`. Each check says how to fix it and who can: `"who": "agent"` is yours to run, `"who": "you"` means the person. "WhatsApp bridge" and "WhatsApp" will be missing at this point; that's the next steps. Fix any other `bad` before going on. If this folder is in Documents, Desktop or Downloads, macOS will hide it from background jobs, so it has to move to the home folder first.
+
+**2. Explain and ask.** Tell them, in your own words:
+- The agent reads their WhatsApp and any apps they connect. It looks things up by itself and asks them on WhatsApp before it sends, changes or deletes anything.
+- WhatsApp's terms don't allow unofficial apps like this, and WhatsApp can restrict or ban an account that links one. This is their real number, so it's their decision.
+- Messages the agent works on go to the company running the AI model (Anthropic, on a Claude plan). With Ollama nothing leaves the Mac.
+
+If they already run another WhatsApp agent on this number, it has to be turned off first, or both will answer.
+
+Then ask what name the agent should call them, and whether they want to go ahead. Stop if they don't.
+
+**3. Install.** `./kit install --name "Their Name"`. It finds their Claude plan and picks sensible models. Only if they have no paid Claude plan, read `docs/plans.md` with them and add `--brain openrouter` or `--brain ollama`; for OpenRouter run `./kit key` next.
+
+**4. Connect apps** (Claude plan only). `./kit connect` opens the page. Ask them to connect **Gmail** and **Google Calendar**, and tell you when done. Check with `./kit connect --check`. These two are enough to start.
+
+**5. Link WhatsApp.** `./kit pair` opens a page with a code to scan and waits up to 9 minutes, so run it with a 10-minute timeout. When it's linked, the kit starts the agent and texts them. Ask them to reply to that message from their phone.
+
+**6. Keep it awake.** If this Mac will do the job full time, run `./kit awake`. A password box opens on screen. Tell them to keep the Mac plugged in. A Mac with FileVault needs someone to log in after a restart before the agent comes back.
+
+**7. Teach it a little.** Ask for their home city, and for two or three people they mention often. Save each answer with `./kit about "Lives in Leeds"`.
+
+**8. Finish.** Run `./kit doctor`. Then suggest three things to text it that fit what they connected, and remind them: a 🤖 reaction means it got the message; none within a few seconds means it's down, and `./kit doctor` says why.
+
+Offer Chrome only if they ask for things that need a website login. It takes the Claude in Chrome extension and `./kit install --chrome`; see `docs/apps.md`.
+
+## When something breaks
+
+`./kit doctor` names the problem and the fix. `./kit logs` shows the detail. Beyond that:
+
+| What they see | What it is | Do this |
+|---|---|---|
+| No 🤖 reaction | The agent or bridge is down | `./kit restart`, then `./kit doctor` |
+| 🤖 reaction, no answer | Claude can't run: signed out, or out of usage | `./kit logs`; they may need `/login` in `claude` |
+| "WhatsApp wants a newer bridge" (405) | WhatsApp dropped support for this version | `./kit update`. If the newest version still fails, check the repo's issues |
+| "Your phone unlinked this computer" | WhatsApp logged this device out | `./kit pair` |
+| It ignores messages typed on a laptop | It only takes orders typed on the phone | Text it from the phone |
+| It can't see Gmail | Not connected, or not signed in with a Claude plan | `./kit connect --check` |
+
+## Working on the code
+
+Python 3.11+, one dependency (`mcp`). Run `uv run pytest` before and after a change.
+
+- `agent/router.py` reads the owner's own chat and runs the show. `runner.py` keeps Claude Code processes alive. `policy.py` decides what needs a yes. `approver.py` asks on WhatsApp. `setup.py`, `pair.py`, `doctor.py` and `cli.py` are the `./kit` commands.
+- Settings, messages and logs live in `~/.whatsapp-agent`, never in this folder. Don't commit anything from there.
+- Tests use `PretendBridge` and a recipient that can't exist. Never point a test at a real bridge or number.
+- `policy.py` fails closed. A tool it doesn't recognise asks first. Keep it that way, and add a test for every rule you change.
+- Everyone who installs this trusts it with their messages. Prefer the boring, small change.

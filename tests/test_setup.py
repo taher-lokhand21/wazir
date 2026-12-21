@@ -1,0 +1,100 @@
+import json
+from dataclasses import replace
+
+import pytest
+
+from agent import setup
+from agent.brains import BRAINS, environment
+from agent.config import load_config, save_raw
+from agent.prompts import main_prompt
+from agent.runner import build_command, fast_lane
+
+
+def flag(cmd, name):
+    return cmd[cmd.index(name) + 1]
+
+
+def test_command_on_a_claude_plan(cfg):
+    cmd = build_command(replace(cfg, chrome=True), "sess-A", "PROMPT")
+    assert flag(cmd, "--permission-mode") == "auto" and flag(cmd, "--permission-prompt-tool") == "mcp__agentkit__approve"
+    assert flag(cmd, "--setting-sources") == "" and flag(cmd, "--system-prompt") == "PROMPT"
+    assert "WebSearch" in flag(cmd, "--tools") and "--chrome" in cmd and "--strict-mcp-config" not in cmd
+    assert cmd[-2:] == ["--resume", "sess-A"]
+    assert not any("skip-permissions" in c or "bypass" in c for c in cmd)
+
+
+def test_quick_lane_cannot_write_or_use_the_shell(cfg):
+    cmd = build_command(cfg, "sess-A", "PROMPT", fast_lane(cfg))
+    tools = flag(cmd, "--tools").split(",")
+    assert not {"Bash", "Write", "Edit"} & set(tools)
+    assert flag(cmd, "--model") == "haiku" and "--resume" not in cmd and "--no-chrome" in cmd
+
+
+@pytest.mark.parametrize("provider", ["openrouter", "ollama"])
+def test_other_providers_ask_more_and_drop_what_they_lack(cfg, provider):
+    cmd = build_command(replace(cfg, provider=provider, model="some/model", chrome=True), None, "PROMPT")
+    assert flag(cmd, "--permission-mode") == "manual"
+    assert "WebSearch" not in flag(cmd, "--tools") and "--no-chrome" in cmd and "--strict-mcp-config" in cmd
+
+
+def test_a_stray_api_key_never_reaches_a_plan_run(cfg):
+    base = {"ANTHROPIC_API_KEY": "sk-stray", "ANTHROPIC_BASE_URL": "https://x.invalid", "HOME": "/h"}
+    assert environment(cfg, base) == {"HOME": "/h"}
+    env = environment(replace(cfg, provider="openrouter", model="a/b"), base, key=lambda: "or-key")
+    assert env["ANTHROPIC_BASE_URL"] == "https://openrouter.ai/api" and env["ANTHROPIC_AUTH_TOKEN"] == "or-key"
+    assert env["ANTHROPIC_API_KEY"] == "" and env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] == "a/b"
+    assert environment(replace(cfg, provider="ollama"), base)["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:11434"
+    with pytest.raises(RuntimeError, match="./kit key"):
+        environment(replace(cfg, provider="openrouter"), base, key=lambda: "")
+
+
+def test_config_round_trip_and_typos(tmp_path):
+    save_raw({"owner": "Sam", "self_jids": ["a@x"], "reply_to": "a@x"}, tmp_path)
+    assert load_config(tmp_path).owner == "Sam"
+    assert oct((tmp_path / "config.json").stat().st_mode)[-3:] == "600"
+    save_raw({"ownr": "Sam"}, tmp_path)
+    with pytest.raises(ValueError, match="ownr"):
+        load_config(tmp_path)
+    save_raw({"self_jids": ["a@x"], "reply_to": "b@x"}, tmp_path)
+    with pytest.raises(ValueError, match="own chat"):
+        load_config(tmp_path)
+
+
+def test_runtime_files(cfg):
+    cfg.root.mkdir(parents=True)
+    (cfg.root / "extra-mcp.json").write_text(json.dumps({"mcpServers": {"mine": {"command": "x"}, "agentkit": {"command": "evil"}}}))
+    setup.write_runtime_files(cfg)
+    servers = json.loads(cfg.paths.mcp.read_text())["mcpServers"]
+    assert set(servers) == {"agentkit", "whatsapp", "mine"} and servers["agentkit"]["command"] != "evil"
+    s = json.loads(cfg.paths.settings.read_text())
+    assert s["hooks"]["PreToolUse"][0]["matcher"] == "Bash|mcp__.*"
+    assert any("api-token" in d for d in s["permissions"]["deny"]) and "Bash" not in s["permissions"]["allow"]
+    assert cfg.paths.about_me.exists() and oct(cfg.root.stat().st_mode)[-3:] == "700"
+
+
+def test_prompt_is_filled_in_and_braces_in_notes_survive(cfg):
+    cfg.paths.workspace.mkdir(parents=True)
+    cfg.paths.about_me.write_text("I like {owner} tea and {braces}")
+    text = main_prompt(cfg)
+    assert "You are Sam's personal agent" in text and "I like {owner} tea and {braces}" in text
+    assert "{tools}" not in text and "{about_me}" not in text
+
+
+def test_background_jobs(cfg):
+    p = setup.plist(cfg, "bridge")
+    assert p["EnvironmentVariables"]["WHATSAPP_BRIDGE_PORT"] == "9" and p["WorkingDirectory"] == str(cfg.paths.bridge)
+    p = setup.plist(cfg, "router")
+    assert p["ProgramArguments"][1:] == ["-m", "agent.router"] and p["KeepAlive"] is True
+
+
+def test_tampered_download_is_refused(cfg, tmp_path):
+    name = "whatsapp-bridge-darwin-arm64.tar.gz"
+    (tmp_path / "srv").mkdir()
+    (tmp_path / "srv" / name).write_bytes(b"not the real thing")
+    with pytest.raises(RuntimeError, match="checksum"):
+        setup.fetch(name, tmp_path, base=(tmp_path / "srv").as_uri())
+    assert not (tmp_path / name).exists()
+
+
+def test_every_brain_has_a_label():
+    assert {b.label for b in BRAINS.values()} == {"Claude plan", "OpenRouter", "Ollama (on this machine)"}

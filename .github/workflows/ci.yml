@@ -1,0 +1,35 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run pytest -q
+      - run: bash -n start.sh kit
+      - name: Install for real, up to the point that needs a phone
+        if: runner.os == 'macOS'
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          export PATH="$HOME/.local/bin:$PATH"
+          cp -R . "$HOME/whatsapp-agent" && cd "$HOME/whatsapp-agent"
+          ./kit install --name CI --plan pro
+          ./kit pair --no-open --wait 25 || true
+          test -s ~/.whatsapp-agent/bridge/store/qr.png && echo "The bridge reached WhatsApp and got a pairing code"
+          ./kit doctor || true
+          ./kit uninstall --delete-data
+          test ! -e ~/.whatsapp-agent

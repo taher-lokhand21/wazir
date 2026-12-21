@@ -1,0 +1,35 @@
+# Where your data goes
+
+**Stays on your Mac,** in `~/.whatsapp-agent`, readable only by your user:
+- A copy of your WhatsApp messages from the day you link it, plus the history your phone hands over. This is a normal database file. Turn on FileVault if the Mac could be stolen.
+- The WhatsApp session. Anyone who copies this file can act as you on WhatsApp, so don't back it up anywhere shared.
+- Your notes, settings and logs.
+
+**Leaves your Mac** when you ask for something: your message, and whatever the agent reads to answer it.
+
+| Set up with | Goes to |
+|---|---|
+| A Claude plan | Anthropic, under [its privacy policy](https://www.anthropic.com/legal/privacy). Check the training setting in your Claude account |
+| OpenRouter | OpenRouter, then whichever company hosts the model. You can require hosts that don't store prompts |
+| Ollama (local model) | Nowhere |
+
+This project has no server and collects nothing.
+
+Remember that your chats include other people's messages. If a conversation shouldn't go to an AI company, don't ask the agent about it.
+
+## What protects you
+
+- **Nothing goes out without a "y".** The check sits outside the AI, in [policy.py](../agent/policy.py), so the AI can't talk itself past it. If the check breaks, the action is blocked.
+- **You see everything you approve.** Every field of the request is shown, and it says so if a long one was cut.
+- **"Always" is limited.** You can stop it asking about, say, calendar changes. It will always ask before sending messages, spending money, deleting or running risky commands.
+- **It only obeys your phone.** Orders typed on any other linked device are ignored, and you get a warning.
+- **It can't reach its own controls.** Its settings, approvals and WhatsApp token are blocked.
+
+## What doesn't
+
+- **A clever trick could still leak something.** The agent can open web pages by itself, and an address can carry information. Claude's own checks look for this. They aren't perfect.
+- **Shell commands are filtered by pattern.** The filter catches the obvious risky ones. On a Claude plan, Anthropic's safety check reviews the rest. On OpenRouter and Ollama, you're asked instead.
+- **A "y" is a "y".** If you approve a bad message, it's sent.
+- **WhatsApp can act on your account** for using an unofficial app.
+
+To stop everything at once: on your phone, WhatsApp > Linked Devices > tap the Mac > Log out.

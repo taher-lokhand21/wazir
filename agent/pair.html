@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Link WhatsApp</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f4ef; --card:#fff; --ink:#1d1c1a; --dim:#66625a; --line:#e2ddd2; --go:#0b7a55; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#191816; --card:#24221f; --ink:#f1eee7; --dim:#aaa498; --line:#38352f; --go:#4fc796; } }
+  * { box-sizing: border-box } body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.5 -apple-system,system-ui,sans-serif; min-height:100vh; display:grid; place-items:center; padding:24px }
+  main { width:100%; max-width:860px; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:36px; display:grid; grid-template-columns:1fr 320px; gap:40px; align-items:center }
+  h1 { font-size:28px; line-height:1.2; margin:0 0 6px } p { margin:0; color:var(--dim) }
+  ol { margin:22px 0; padding:0; list-style:none; counter-reset:s } li { counter-increment:s; display:flex; gap:14px; padding:11px 0; border-top:1px solid var(--line) }
+  li::before { content:counter(s); flex:none; width:26px; height:26px; border-radius:50%; background:var(--ink); color:var(--card); font-size:14px; font-weight:600; display:grid; place-items:center }
+  b { font-weight:600 } .small { font-size:14px }
+  .qr { background:#fff; border:1px solid var(--line); border-radius:12px; width:320px; height:320px; display:grid; place-items:center; padding:14px; color:#66625a; text-align:center }
+  .qr img { width:100%; height:100%; image-rendering:pixelated } .note { margin-top:12px; text-align:center }
+  .done { display:none } .linked .wait { display:none } .linked .done { display:block; color:var(--go) } .linked .qr { font-size:96px; color:var(--go) }
+  @media (max-width:760px) { main { grid-template-columns:1fr; padding:24px } .qr { width:100%; height:auto; aspect-ratio:1 } }
+</style>
+<main id="m">
+  <section>
+    <h1><span class="wait">Link your WhatsApp</span><span class="done">Linked. You can close this page.</span></h1>
+    <p class="wait">This computer joins your account the same way WhatsApp Web does.</p>
+    <p class="done">Your agent is about to text you in your own chat ("Message yourself").</p>
+    <ol class="wait">
+      <li><span>Open <b>WhatsApp</b> on your phone.</span></li>
+      <li><span>iPhone: tap <b>Settings</b> (or <b>You</b>), then <b>Linked Devices</b>.<br>Android: tap <b>⋮</b>, then <b>Linked devices</b>.</span></li>
+      <li><span>Tap <b>Link a device</b> and point the camera at the code.</span></li>
+    </ol>
+    <p class="wait small">Your messages stay on this computer. WhatsApp doesn't support unofficial apps like this one and can restrict an account that uses them. You can unlink any time from the same screen on your phone.</p>
+  </section>
+  <section>
+    <div class="qr" id="qr">Getting a code…</div>
+    <p class="note small wait">A new code appears by itself when this one expires.</p>
+  </section>
+</main>
+<script>
+  const box = document.getElementById("qr");
+  async function tick() {
+    try {
+      const s = await (await fetch("state")).json();
+      if (s.linked) { document.getElementById("m").classList.add("linked"); box.textContent = "✓"; return; }
+      if (s.qr) {
+        const img = new Image(); img.alt = "WhatsApp pairing code"; img.src = "qr.png?" + Date.now();
+        await img.decode(); box.replaceChildren(img);
+      } else box.textContent = "Getting a code…";
+    } catch (e) { if (!box.querySelector("img")) box.textContent = "Getting a code…"; }
+    setTimeout(tick, 2000);
+  }
+  tick();
+</script>
+</html>
