@@ -55,20 +55,32 @@ def real_path(fd: int) -> Path:
     return Path(os.readlink(f"/proc/self/fd/{fd}"))
 
 
-def snapshot(folder: Path) -> list[File]:
-    """Read the site into memory. Links are skipped, so a page can't smuggle out a file from elsewhere on the Mac."""
+def folder_location(folder: Path, **how) -> Path:
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | how.get("flags", 0))
+    try:
+        return real_path(fd)
+    finally:
+        os.close(fd)
+
+
+def snapshot(folder: Path, workspace: Path) -> list[File]:
+    """Read the site into memory. The folder must really be inside the workspace once opened, links are skipped, and
+    each file's true location is checked, so a page can't smuggle out a file from elsewhere on the Mac."""
     files: list[File] = []
     total = 0
-    top = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        base = real_path(top)
-    finally:
-        os.close(top)
+        base, home = folder_location(folder, flags=os.O_NOFOLLOW), folder_location(workspace)
+    except OSError:
+        raise PublishError("I couldn't open that folder.") from None
+    if base == home or not base.is_relative_to(home):
+        raise PublishError("Put the site in its own folder inside your work folder first.")
     for root, dirs, names in os.walk(folder, followlinks=False):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         for name in sorted(names):
             if name.startswith("."):
                 continue
+            if not name.isprintable() or len(name) > 100:
+                raise PublishError("One file has a very long or unprintable name. Rename it first.")
             path = Path(root) / name
             try:
                 fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)

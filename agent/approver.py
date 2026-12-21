@@ -161,19 +161,21 @@ def publish_site_checked(cfg, state: State, sender, folder: str, name: str, task
         return f"Publishing isn't set up. {cfg.owner} can turn it on with ./kit key cloudflare"
     cloud = cloud or publish.Cloudflare(token, cfg.cloudflare_account)
     path = Path(folder).expanduser().resolve()
-    if not path.is_dir() or not (inside(path, cfg.paths.workspace) or path == cfg.paths.workspace.resolve()):
-        return "Put the site in its own folder inside your work folder first."
     if not publish.NAME.fullmatch(name):
         return "Pick a name of 3 to 50 lowercase letters, numbers and dashes."
     try:
-        files = publish.snapshot(path)
+        files = publish.snapshot(path, cfg.paths.workspace)
         mine = published(state)
         if name not in mine and cloud.exists(name):
             return "That name belongs to something else in the Cloudflare account, so I left it alone. Pick another name."
-        listing = ", ".join(f.path.lstrip("/") for f in files[:25]) + (f" and {len(files) - 25} more" if len(files) > 25 else "")
+        listing = ", ".join(f.path.lstrip("/") for f in files)
+        if len(listing) > 1500:                      # too long for the question itself, so send the whole list first
+            if not sender.send(f"Everything in {path.name}, {len(files)} files:\n{listing}"):
+                return "The list of files could not be delivered on WhatsApp, so nothing was published."
+            listing = f"{len(files)} files, listed in the message above"
         answer = decide(cfg, state, sender, f"mcp__{policy.OWN_SERVER}__publish_site",
                         {"title": name, "action": "replace the page that's there now" if name in mine else "new page",
-                         "files": listing}, task_id, **wait)
+                         "folder": path.name, "files": listing}, task_id, **wait)
         if answer["behavior"] != "allow":
             return answer["message"]
         url = cloud.publish(name, files)

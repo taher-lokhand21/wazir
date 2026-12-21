@@ -147,7 +147,25 @@ def test_snapshot_leaves_out_links_and_hidden_files(site, tmp_path):
     (site / "b.txt").hardlink_to(secret)
     (site / "folder").symlink_to(tmp_path)
     (site / ".env").write_text("s")
-    assert [f.path for f in publish.snapshot(site)] == ["/index.html"]
+    assert [f.path for f in publish.snapshot(site, site.parent)] == ["/index.html"]
+
+
+def test_the_folder_itself_must_really_be_in_the_workspace(site, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "index.html").write_text("x")
+    link = site.parent / "link"
+    link.symlink_to(outside)
+    for bad in (outside, link, site.parent, site.parent / "missing"):
+        with pytest.raises(publish.PublishError):
+            publish.snapshot(bad, site.parent)
+
+
+def test_a_long_file_list_is_sent_in_full_before_asking(cfg, state, sender, site):
+    for i in range(200):
+        (site / f"photo-{i:03}.txt").write_text("x")
+    assert "Live at" in go(cfg, state, sender, site, FakeCloud())
+    assert "photo-000.txt" in sender.sent[0] and "photo-199.txt" in sender.sent[0] and "listed in the message above" in sender.sent[1]
 
 
 def test_a_folder_swapped_for_a_link_mid_read_is_left_out(site, tmp_path, monkeypatch):
@@ -165,7 +183,7 @@ def test_a_folder_swapped_for_a_link_mid_read_is_left_out(site, tmp_path, monkey
         return real_open(path, *args, **kw)
 
     monkeypatch.setattr(os, "open", swap_then_open)
-    assert [f.path for f in publish.snapshot(site)] == ["/index.html"]
+    assert [f.path for f in publish.snapshot(site, site.parent)] == ["/index.html"]
 
 
 def test_upload_follows_cloudflares_steps():
