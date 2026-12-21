@@ -62,7 +62,7 @@ def plain_address(url: str) -> bool:
         return False
     if u.query:
         return (host, u.path) in SEARCH_PAGES
-    return len(u.path) <= 100 and "%" not in u.path
+    return len(u.path) <= 120 and "%" not in u.path and all(len(part) <= 80 for part in u.path.split("/"))
 
 
 def words(tool: str) -> list[str]:
