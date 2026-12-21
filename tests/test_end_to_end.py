@@ -13,7 +13,7 @@ from agent.state import State
 
 FAKE_CLAUDE = """#!{python}
 import json, os, sys
-with open(os.environ["WHATSAPP_AGENT_HOME"] + "/logs/argv.json", "w") as f:
+with open(os.environ["WAZIR_HOME"] + "/logs/argv.json", "w") as f:
     json.dump({{"argv": sys.argv[1:], "cwd": os.getcwd(), "key": os.environ.get("ANTHROPIC_API_KEY")}}, f)
 for line in sys.stdin:
     text = json.loads(line)["message"]["content"].split("\\n")[-1]

@@ -31,8 +31,8 @@ BRIDGE_SHA256 = {
     f"whatsapp-mcp-{BRIDGE_VERSION}-source-with-deps.tar.gz":
         "1000b40cdb9190b36f9b91cfc8d4857b2ca86fe125ef5f249163958af60ee1f0",
 }
-LABEL = os.environ.get("WHATSAPP_AGENT_LABEL", "com.whatsapp-agent")
-JOBS = ("bridge", "router")
+LABEL = os.environ.get("WAZIR_LABEL", "com.wazir")
+JOBS = ("ollama", "bridge", "router")        # every job the kit can run; jobs(cfg) says which this setup uses
 AGENTS_DIR = Path("~/Library/LaunchAgents").expanduser()
 
 
@@ -72,7 +72,7 @@ def install_bridge(cfg: Config, base: str | None = None) -> str:
     arch = {"arm64": "arm64", "x86_64": "amd64"}[platform.machine()]
     cfg.paths.store.mkdir(parents=True, exist_ok=True)
     cfg.paths.store.chmod(0o700)
-    with tempfile.TemporaryDirectory(prefix="whatsapp-agent-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="wazir-") as tmp:
         tmp = Path(tmp)
         with tarfile.open(fetch(f"whatsapp-bridge-darwin-{arch}.tar.gz", tmp, base)) as t:
             t.extractall(tmp / "bin", filter="data")
@@ -104,8 +104,8 @@ def find(program: str) -> str:
 
 def mcp_config(cfg: Config, whatsapp: bool = True) -> dict:
     # PYTHONSAFEPATH: Python must not load code from the folder it starts in, because the agent can write there.
-    env = {"PYTHONPATH": str(REPO), "PYTHONSAFEPATH": "1", "WHATSAPP_AGENT_HOME": str(cfg.root),
-           "WHATSAPP_AGENT_LANE": "${WHATSAPP_AGENT_LANE:-main}"}
+    env = {"PYTHONPATH": str(REPO), "PYTHONSAFEPATH": "1", "WAZIR_HOME": str(cfg.root),
+           "WAZIR_LANE": "${WAZIR_LANE:-main}"}
     servers = {policy.OWN_SERVER: {"command": sys.executable, "args": ["-P", "-m", "agent.approver"], "env": env}}
     if whatsapp:
         servers["whatsapp"] = {
@@ -135,14 +135,17 @@ def claude_settings(cfg: Config) -> dict:
             "allow": ["Read", "Glob", "Grep", "WebSearch", f"Edit({tree(cfg.paths.workspace)})"],
             "deny": [f"Edit(/{f})" for f in kit_files]
                     + [f"Edit({tree(d)})" for d in (REPO, root / "state", cfg.paths.bridge, cfg.paths.logs, cfg.paths.skills, AGENTS_DIR)]
-                    + [f"Read({tree(root / 'state')})"] + [f"Read(/{f})" for f in secrets + kit_files]
+                    + [f"Read({tree(root / 'state')})", f"Read({tree(root / 'opencode')})", f"Edit({tree(root / 'opencode')})"]
+                    + [f"Read(/{f})" for f in secrets + kit_files]
                     + ["Edit(~/.claude/**)", "Edit(~/.claude.json)", "Edit(~/.zshrc)", "Edit(~/.zprofile)",
                        "Edit(~/.zshenv)", "Edit(~/.bash_profile)", "Edit(~/.ssh/**)",
                        f"Edit({tree(root / 'outbox')})"]
                     + ["Skill(plugin-authoring)", "Skill(doctor)"]      # these change Claude Code itself
                     + [f"Read({d}/**)" for d in hidden] + [f"Read({f})" for f in hidden_files],
+            # The owner's notes are read into every conversation, so a change to them waits for a yes.
+            "ask": [f"Edit(/{cfg.paths.about_me})", f"Write(/{cfg.paths.about_me})"],
         },
-        "hooks": {"PreToolUse": [{"matcher": "Bash|WebFetch|mcp__.*",
+        "hooks": {"PreToolUse": [{"matcher": "Bash|WebFetch|Edit|Write|MultiEdit|NotebookEdit|mcp__.*",
                                   "hooks": [{"type": "command", "command": hook, "timeout": 20}]}]},
         # The layer that doesn't depend on reading the command: macOS itself keeps the shell inside the workspace.
         "sandbox": {
@@ -151,8 +154,9 @@ def claude_settings(cfg: Config) -> dict:
             "allowUnsandboxedCommands": False,
             "autoAllowBashIfSandboxed": False,
             "filesystem": {
-                "denyWrite": [str(root / d) for d in ("state", "bridge", "logs", "outbox", "kit-skills")] + [str(f) for f in kit_files] + [str(REPO)],
-                "denyRead": [str(root / "state")] + [str(f) for f in secrets + kit_files] + hidden + hidden_files,
+                "denyWrite": [str(root / d) for d in ("state", "bridge", "logs", "outbox", "kit-skills", "opencode")]
+                + [str(cfg.paths.about_me)] + [str(f) for f in kit_files] + [str(REPO)],
+                "denyRead": [str(root / "state"), str(root / "opencode")] + [str(f) for f in secrets + kit_files] + hidden + hidden_files,
             },
             "credentials": {"envVars": [{"name": n, "mode": "deny"} for n in ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")]},
         },
@@ -180,6 +184,10 @@ def write_runtime_files(cfg: Config, whatsapp: bool = True) -> None:
 
 # ---- background jobs (launchd)
 
+def jobs(cfg: Config) -> tuple[str, ...]:
+    return JOBS if cfg.provider == "local" else ("bridge", "router")
+
+
 def label(job: str) -> str:
     return f"{LABEL}.{job}"
 
@@ -193,10 +201,21 @@ def plist(cfg: Config, job: str) -> dict:
     if job == "bridge":
         return common | {"ProgramArguments": [str(cfg.paths.bridge_bin)], "WorkingDirectory": str(cfg.paths.bridge),
                          "EnvironmentVariables": {"PATH": path, "WHATSAPP_BRIDGE_PORT": str(cfg.bridge_port)}}
+    if job == "ollama":
+        # The kit's own Ollama, so its settings can't be changed under it. Models are shared with any other copy.
+        return common | {"ProgramArguments": [cfg.ollama_bin, "serve"], "WorkingDirectory": str(cfg.root),
+                         "EnvironmentVariables": ollama_environment(cfg) | {"PATH": path}}
     return common | {"ProgramArguments": [sys.executable, "-m", "agent.router"], "WorkingDirectory": str(REPO),
                      "SoftResourceLimits": {"NumberOfFiles": 4096},
                      "EnvironmentVariables": {"PATH": path, "PYTHONUNBUFFERED": "1", "LANG": "en_US.UTF-8",
-                                              "WHATSAPP_AGENT_HOME": str(cfg.root)}}
+                                              "WAZIR_HOME": str(cfg.root)}}
+
+
+def ollama_environment(cfg: Config) -> dict:
+    return {"HOME": str(Path.home()), "OLLAMA_HOST": f"127.0.0.1:{cfg.ollama_port}",
+            "OLLAMA_CONTEXT_LENGTH": str(cfg.ollama_context),   # the default 4k can't hold the agent's instructions
+            "OLLAMA_FLASH_ATTENTION": "1", "OLLAMA_KV_CACHE_TYPE": "q8_0",   # half the memory for the context
+            "OLLAMA_KEEP_ALIVE": "30m", "OLLAMA_NUM_PARALLEL": "1", "OLLAMA_MAX_LOADED_MODELS": "1"}
 
 
 def _launchctl(*args: str) -> subprocess.CompletedProcess:

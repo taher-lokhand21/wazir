@@ -2,16 +2,18 @@
 
 Three options. They all run the same agent; the difference is whose computer does the thinking, what you pay, and which features work. Prices checked December 20, 2026.
 
-| | Claude plan | OpenRouter | Ollama |
+| | Claude plan | OpenRouter | [Local](local.md) |
 |---|---|---|---|
 | Cost | $20 to $200 a month, flat | Pay per use | Free |
-| Gmail and Drive | Yes | With [gmail-mcp](apps.md#several-google-accounts-or-no-claude-plan) | With [gmail-mcp](apps.md#several-google-accounts-or-no-claude-plan) |
+| Gmail and Drive | Yes | With [gmail-mcp](apps.md#several-google-accounts-or-no-claude-plan) | Gmail, with [gmail-mcp](apps.md#several-google-accounts-or-no-claude-plan) |
 | Google Calendar | Yes | No | No |
 | Chrome | Yes | No | No |
 | Web search | Yes | No, but it can open pages | No, but it can open pages |
-| Asks for your OK | Before anything goes out | Same, plus more shell commands | Same, plus more shell commands |
+| Shell commands | In a sandbox | In a sandbox, asking more often | None |
+| Asks for your OK | Before anything goes out | Same | Same |
 | Where your data goes | Anthropic | OpenRouter and the model's host | Stays on your Mac |
-| Computer needed | Any Mac with macOS 13+ | Same | 24 GB of memory or more |
+| Speed and quality | Best | Depends on the model | Slow, and wrong more often ([our test](local.md#how-much-worse-is-it)) |
+| Computer needed | Any Mac with macOS 13+ | Same | Apple silicon; 16 GB or more is much better |
 
 **Pick a Claude plan unless you have a reason not to.** It's the only one with your calendar, Chrome and web search, and the easiest way to connect Gmail.
 
@@ -67,27 +69,10 @@ Change model with `./kit brain openrouter --model NAME`. OpenRouter [only guaran
 
 **Privacy:** in [OpenRouter's settings](https://openrouter.ai/settings/privacy) you can require "zero data retention", so only hosts that don't store your prompts are used.
 
-## Ollama
+## Local
 
-The model runs on your Mac and nothing is sent out. It's slower and makes more mistakes, and it needs a lot of memory.
-
-1. Install [Ollama](https://ollama.com/download).
-2. In its settings, set **Context length** to **64k**. The default on smaller Macs is 4k, too small for the agent's own instructions.
-3. Run:
+The model runs on your Mac with [OpenCode](https://opencode.ai) and [Ollama](https://ollama.com), and nothing you say to it leaves the Mac. It's free, slower, and gets more wrong. [Everything about it](local.md), including how it did against Claude on the same real tasks.
 
 ```bash
-ollama pull gpt-oss:20b
-./kit brain ollama
-./kit demo
+./kit brain local
 ```
-
-| Your Mac's memory | Try | Download |
-|---|---|---|
-| 8 or 16 GB | Use a Claude plan or OpenRouter | |
-| 24 to 32 GB | `gpt-oss:20b` | 14 GB |
-| 48 to 64 GB | `qwen4:35b-a3b` | 37 GB |
-| 96 GB or more | `gpt-oss:120b` | 65 GB |
-
-The memory column is our estimate: the model, plus room for the conversation, plus about 8 GB for macOS. We tested `gpt-oss:20b` on an M5 Pro with 64 GB, where it used 16 GB and answered a short question in about 17 seconds from cold. We haven't tested the others.
-
-Ollama also sells cloud models. Those do send your messages out, so they aren't the private option.

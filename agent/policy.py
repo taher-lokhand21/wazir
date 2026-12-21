@@ -15,7 +15,8 @@ import json
 import re
 from urllib.parse import urlsplit
 
-OWN_SERVER = "agentkit"
+OWN_SERVER = "wazir"
+OWN_TOOLS = {"approve", "send_me_file", "publish_site", "list_sites", "remove_site"}   # exact names, nothing else
 CHROME = "mcp__claude-in-chrome__"
 
 READ = set("""get list search read find fetch query view show check lookup describe count whoami suggest
@@ -34,16 +35,16 @@ execute exec run call""".split())
 _ASK_SHELL = re.compile(
     r"\b(osascript|sudo|launchctl|crontab|pmset|sendmail|scp|rsync|sftp|telnet|ftp)\b|\bdefaults\s+write\b"
     r"|\bsecurity\s+[a-z]+-|(^|[;&|(\n]\s*)(ssh|nc|ncat|mail)\s"
-    r"|\bgit\b[^;&|\n]*\bpush\b|\bgh\s+(?!\S+\s+(view|list|status)\b)|\brm\s+-\w*[rf]"
+    r"|about-me\.md|\bgit\b[^;&|\n]*\bpush\b|\bgh\s+(?!\S+\s+(view|list|status)\b)|\brm\s+-\w*[rf]"
     # curl uploads, including bundled short options such as -sd; wget's equivalents
     r"|\bcurl\b.*(\s-[A-Za-z]*[dFTX]|--data|--form|--upload|--request|--json)"
     r"|\bwget\b.*--(post|body|method)", re.DOTALL)
 # The kit's own controls. Without this the agent could approve its own requests
 # or message people straight through the bridge.
 _OFF_LIMITS = re.compile(r"api-token|whatsapp\.db|agent\.db|messages\.db|claude-settings\.json|extra-mcp"
-                         r"|\.whatsapp-agent/(config|mcp|state|bridge|kit-skills)"
+                         r"|\.wazir/(config|mcp|state|bridge|kit-skills)"
                          r"|/api/(send|react|creategroup|updateparticipants|setgroup)|agent\.(approver|hook|router|cli)"
-                         r"|\./kit\b|whatsapp-agent-(openrouter|cloudflare)|sqlite3?\b[^|;&]*\bapprovals\b", re.IGNORECASE)
+                         r"|\./kit\b|wazir-(openrouter|cloudflare)|sqlite3?\b[^|;&]*\bapprovals\b", re.IGNORECASE)
 # Exact search pages, which may carry a short query. Whole sites won't do: anyone can make a page on google.com.
 SEARCH_PAGES = {("duckduckgo.com", "/"), ("html.duckduckgo.com", "/html/"), ("www.google.com", "/search"),
                 ("www.bing.com", "/search"), ("en.wikipedia.org", "/w/index.php")}
@@ -84,8 +85,16 @@ def lookup_only(tool: str) -> bool:
     return bool(w) and w[0] in READ and not set(w) & WRITE
 
 
+NOTES = "about-me.md"          # the owner's notes, read into every conversation
+
+
 def check(tool: str, tool_input: dict, bridge_port: int = 0, mode: str = "") -> tuple[str | None, str]:
     """Returns (decision, reason): "allow", "ask", "deny", or None to leave it to Claude Code's own rules."""
+    if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+        path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
+        if path.rsplit("/", 1)[-1].lower() == NOTES:
+            return "ask", "This changes your notes, which the agent reads at the start of every conversation."
+        return None, ""
     if tool == "Bash":
         command = str(tool_input.get("command", ""))
         if _OFF_LIMITS.search(command) or (bridge_port and re.search(rf"(127\.0\.0\.1|localhost|\[::1\]):{bridge_port}\b", command)):
@@ -102,7 +111,7 @@ def check(tool: str, tool_input: dict, bridge_port: int = 0, mode: str = "") -> 
         return "ask", "This web address has room to carry your information."
     if not tool.startswith("mcp__") or tool.startswith(CHROME):
         return None, ""
-    if tool.startswith(f"mcp__{OWN_SERVER}__"):
+    if tool.startswith(f"mcp__{OWN_SERVER}__") and tool.split("__", 2)[2] in OWN_TOOLS:
         return "allow", "Built into the kit; it can only reach the owner's own chat."
     w = words(tool)
     if "share" in w and re.search(r'"(anyone|public)"', json.dumps(tool_input).lower()):

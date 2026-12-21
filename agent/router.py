@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import signal
 import sys
 import time
 from datetime import datetime
@@ -14,7 +15,7 @@ from .config import FAST_MARKER, MARKER, Config, load_config
 from .policy import can_always
 from .prompts import fast_prompt, main_prompt
 from .rules import is_command, is_escalation, looks_quick, parse, route
-from .runner import Conversation, Outcome, fast_lane, kill_stale, session_file
+from .runner import Conversation, Outcome, fast_lane, kill_stale
 from .state import State
 
 log = logging.getLogger("agent.router")
@@ -124,8 +125,8 @@ class Router:
         idle = self.clock() - float(self._last("main").get("at", 0))
         ctx = int(self.state.get("main_ctx") or 0)
         if not ctx:                                  # no measurement yet (older session): go by file size
-            f = session_file(self.cfg, sid)
-            if f.exists() and f.stat().st_size > self.BIG_TRANSCRIPT_BYTES:
+            f = self.conv.transcript(sid)
+            if f and f.exists() and f.stat().st_size > self.BIG_TRANSCRIPT_BYTES:
                 ctx = self.cfg.rotate_hard_tokens
         if idle >= self.cfg.rotate_idle_s:
             return f"quiet for {int(idle // 3600)} h"
@@ -211,6 +212,7 @@ class Router:
         text = msg.content.strip()
         if msg.media_type:
             path = self.sender.download(msg)
+            path = self.conv.receive(path, msg.id) if path else None
             note = f"[{self.cfg.owner} sent a {msg.media_type}" + (f", saved at {path}]" if path else ", which could not be downloaded]")
             text = f"{note}\n{text}".strip()
         lane, text, explicit = route(text, msg.quoted_text)
@@ -270,12 +272,16 @@ class Router:
         if raw:
             self.state.set("carry_over", None)
             co = json.loads(raw)
-            if co.get("session"):
-                when = time.strftime("%a %d %b %H:%M", time.localtime(co["at"])) if co.get("at") else "earlier"
+            path = self.conv.transcript(co["session"]) if co.get("session") else None
+            when = time.strftime("%a %d %b %H:%M", time.localtime(co["at"])) if co.get("at") else "earlier"
+            if path:
                 last = f' The last message there ({when}) was: "{co["user"][:300]}".' if co.get("user") else ""
                 notes.append(f"[Router note: this is a fresh conversation. The previous one is saved at "
-                             f"{session_file(self.cfg, co['session'])}.{last} If this refers to something you don't "
+                             f"{path}.{last} If this refers to something you don't "
                              f"have, read the end of that file (JSONL; tail or grep it) before answering.]")
+            elif co.get("session") and co.get("user"):
+                notes.append(f'[Router note: this is a fresh conversation. The last message in the previous one ({when}) '
+                             f'was: "{co["user"][:300]}".]')
         lf, lm = self._last("fast"), self._last("main")
         fast_at = float(lf.get("at", 0))
         if lf.get("reply") and self.clock() - fast_at < self.QUICK_CONTEXT_S and fast_at > float(lm.get("at", 0)):
@@ -322,6 +328,12 @@ class Router:
             self.finish(ids, "stopped")
             self.sender.send("Stopped. The conversation is kept; your next message picks it up." if ids
                              else "Nothing is running.")
+
+    def shutdown(self) -> None:
+        """Stop every process the router started; launchd's stop only reaches the router itself."""
+        self.conv.shutdown()
+        if self.fast is not None:
+            self.fast.shutdown()
 
     def _kill_fast(self) -> list[int]:
         if self.fast is None:
@@ -404,6 +416,11 @@ def trim_logs(folder) -> None:
 
 
 def build(cfg: Config, state: State, reader, sender) -> Router:
+    if brain(cfg).name == "local":
+        from .local import LocalConversation, OpenCodeServer
+        from .setup import mcp_config
+        server = OpenCodeServer(cfg, servers=lambda: mcp_config(cfg)["mcpServers"], prompt=lambda: main_prompt(cfg))
+        return Router(cfg, state, reader=reader, sender=sender, conversation=LocalConversation(cfg, state, server, sender))
     fast = Conversation(cfg, state, lane=fast_lane(cfg), prompt=lambda: fast_prompt(cfg)) if cfg.quick_lane else None
     main_conv = Conversation(cfg, state, prompt=lambda: main_prompt(cfg))
     return Router(cfg, state, reader=reader, sender=sender, conversation=main_conv, fast=fast)
@@ -419,21 +436,25 @@ def main() -> None:
     state = State(cfg.paths.state_db)
     sender = BridgeSender(cfg.bridge_url, cfg.reply_to, token_file=cfg.paths.token, react_chats=cfg.self_jids)
     router = build(cfg, state, BridgeReader(cfg.paths.messages_db), sender)
-    if kill_stale(state):
-        log.info("stopped Claude processes left over from the previous run")
+    if kill_stale(state, cfg.opencode_port):
+        log.info("stopped agent processes left over from the previous run")
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))       # ./kit stop and restart; the finally below cleans up
     router.bootstrap()
     log.info("router started; cursor=%s", state.cursor())
     trimmed_at = 0.0
-    while True:
-        try:
-            router.poll_once()
-            cfg.paths.heartbeat.write_text(str(int(time.time())))
-            if time.time() - trimmed_at > 3600:
-                trimmed_at = time.time()
-                trim_logs(cfg.paths.logs)
-        except Exception:
-            log.exception("poll failed")
-        time.sleep(cfg.poll_interval_s)
+    try:
+        while True:
+            try:
+                router.poll_once()
+                cfg.paths.heartbeat.write_text(str(int(time.time())))
+                if time.time() - trimmed_at > 3600:
+                    trimmed_at = time.time()
+                    trim_logs(cfg.paths.logs)
+            except Exception:
+                log.exception("poll failed")
+            time.sleep(cfg.poll_interval_s)
+    finally:
+        router.shutdown()
 
 
 if __name__ == "__main__":

@@ -32,16 +32,19 @@ WhatsApp and the web are already built in. Those six cover most of what people t
 Use [gmail-mcp](https://github.com/taher-lokhand21/gmail-mcp). It takes longer to set up than Claude's own Gmail connection, and it does more:
 
 - **Every account at once.** "Did anyone answer about the lease?" checks work and personal.
-- **Works with OpenRouter and Ollama,** which can't use Claude's connections.
+- **Works with OpenRouter and [the local model](local.md),** which can't use Claude's connections.
 - **Edits Docs and Sheets,** and sends attachments.
 - **Clear approvals.** The question on your phone shows who an email goes to and all of its text.
 
-Follow its instructions on the agent's Mac, then:
+Make the Google key first: [step 1 of its instructions](https://github.com/taher-lokhand21/gmail-mcp#1-make-a-google-key), on any computer. Put the downloaded file on the agent's Mac, then:
 
 ```bash
-./kit tools import gmail-mcp
+./kit gmail --key ~/Downloads/client_secret_XXXX.json
+./kit gmail --add you@gmail.com
 ./kit restart
 ```
+
+`--add` opens Google's sign-in on the agent's screen. Repeat it for each account. The kit installs gmail-mcp, keeps the key in the Mac's Keychain, and points its downloads at the agent's work folder.
 
 It covers Gmail and Drive. It doesn't do Google Calendar.
 

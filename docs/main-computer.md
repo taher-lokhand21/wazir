@@ -34,7 +34,7 @@ Host agent-mac
 Try it:
 
 ```bash
-ssh agent-mac 'cd ~/whatsapp-agent && ./kit doctor'
+ssh agent-mac 'cd ~/wazir && ./kit doctor'
 ```
 
 ## Let your main Claude look after it
@@ -42,8 +42,8 @@ ssh agent-mac 'cd ~/whatsapp-agent && ./kit doctor'
 This is the part that pays off. Open Claude Code on your main Mac and paste:
 
 ```
-My WhatsApp agent runs on another Mac. You can reach it with `ssh agent-mac`.
-Read ~/whatsapp-agent/AGENTS.md there, especially "From the owner's main computer".
+Wazir, my WhatsApp assistant, runs on another Mac. You can reach it with `ssh agent-mac`.
+Read ~/wazir/AGENTS.md there, especially "From the owner's main computer".
 Check that it's healthy, and fix anything you can.
 ```
 

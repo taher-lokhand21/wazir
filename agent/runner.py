@@ -32,14 +32,14 @@ import certifi
 from .brains import brain, environment
 from .config import Config
 
-APPROVER_TOOL = "mcp__agentkit__approve"
+APPROVER_TOOL = "mcp__wazir__approve"
 TOOLS = ("Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "ToolSearch")
 FAST_TOOLS = ("Read", "Glob", "Grep", "WebFetch", "ToolSearch")
 
 
 @dataclass(frozen=True)
 class Lane:
-    name: str                       # "main" | "fast"; the approval tool sees it as WHATSAPP_AGENT_LANE
+    name: str                       # "main" | "fast"; the approval tool sees it as WAZIR_LANE
     model: str
     effort: str
     tools: tuple[str, ...] = TOOLS
@@ -111,8 +111,8 @@ class Outcome:
 def default_spawn(cfg: Config, cmd: list[str], lane: Lane):
     cfg.paths.logs.mkdir(parents=True, exist_ok=True)
     cfg.paths.workspace.mkdir(parents=True, exist_ok=True)
-    env = environment(cfg) | {"WHATSAPP_AGENT_LANE": lane.name, "WHATSAPP_AGENT_BRIDGE_PORT": str(cfg.bridge_port),
-                              "WHATSAPP_AGENT_HOME": str(cfg.root)}
+    env = environment(cfg) | {"WAZIR_LANE": lane.name, "WAZIR_BRIDGE_PORT": str(cfg.bridge_port),
+                              "WAZIR_HOME": str(cfg.root)}
     # In the sandbox, curl can't reach the macOS service that knows newer certificate issuers. Give it Mozilla's list.
     env["CURL_CA_BUNDLE"] = certifi.where()
     # A Mac without Apple's developer tools has no working python3. Lend the agent ours; it can't change it.
@@ -153,6 +153,16 @@ class Conversation:
     # process
     def alive(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
+
+    def transcript(self, session_id: str) -> Path | None:
+        return session_file(self.cfg, session_id)
+
+    def receive(self, path: str, msg_id: str = "") -> str | None:
+        """Where the agent should look for a file the owner sent. Claude Code can read the bridge's copy."""
+        return path
+
+    def shutdown(self) -> None:
+        self.kill()
 
     def _start(self) -> None:
         resume = self.state.get("main_session") if self.lane.resume else None
@@ -267,18 +277,19 @@ class Conversation:
         return out
 
 
-def kill_stale(state, lanes: tuple[str, ...] = ("main", "fast")) -> int:
-    """Kill Claude process groups left over from a previous router run.
-    Checks each PID still belongs to claude before signalling (PIDs get reused)."""
+def kill_stale(state, opencode_port: int = 0) -> int:
+    """Kill Claude and OpenCode process groups left over from a previous router run.
+    Checks each PID still belongs to that program before signalling (PIDs get reused)."""
     killed = 0
-    for name in lanes:
-        key = "live_pgid" if name == "main" else f"live_pgid:{name}"
+    stale = {"live_pgid": ["claude"], "live_pgid:fast": ["claude"],
+             "local_pgid": ["opencode", "serve", f"--port {opencode_port}"]}
+    for key, marks in stale.items():
         pgid = state.get(key)
         state.set(key, None)
         if not pgid:
             continue
         cmd = subprocess.run(["ps", "-o", "command=", "-p", pgid], capture_output=True, text=True).stdout
-        if "claude" not in cmd:
+        if not all(m in cmd for m in marks):
             continue
         try:
             os.killpg(int(pgid), signal.SIGTERM)

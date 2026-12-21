@@ -14,6 +14,8 @@ Don't put passwords, card numbers or ID numbers here.
 
 def tools_text(cfg: Config) -> str:
     b = brain(cfg)
+    if b.name == "local":
+        return local_tools_text(cfg)
     lines = ["- WhatsApp: read any chat, and write to people once approved.",
              "- This computer: files and the shell. Your working folder is yours to write in."]
     if b.connectors:
@@ -29,9 +31,24 @@ def tools_text(cfg: Config) -> str:
     return "\n".join(lines)
 
 
+def local_tools_text(cfg: Config) -> str:
+    from .setup import mcp_config
+    servers = mcp_config(cfg)["mcpServers"]
+    lines = ["- WhatsApp: search contacts, read chats, and send messages once approved."]
+    if any(name.startswith("gmail") for name in servers):
+        lines.append("- Email: search and read every connected inbox, write drafts, and send once approved.")
+    lines.append("- Files in your working folder: read them, and change them once approved.")
+    lines.append("- Web pages: fetch one by its address. There is no web search.")
+    if cfg.cloudflare_account:
+        lines.append("- publish_site: put a web page you made in your working folder online and get a link.")
+    lines.append("- send_me_file: send a file from your working folder to " + cfg.owner + ".")
+    return "\n".join(lines)
+
+
 def main_prompt(cfg: Config) -> str:
     about = cfg.paths.about_me.read_text().strip() if cfg.paths.about_me.exists() else "(nothing yet)"
-    text = (REPO / "prompts" / "main.md").read_text()
+    name = "local.md" if brain(cfg).name == "local" else "main.md"
+    text = (REPO / "prompts" / name).read_text()
     # Fill about_me last: it's free text and may itself contain braces.
     return text.replace("{owner}", cfg.owner).replace("{tools}", tools_text(cfg)).replace("{about_me}", about[:8000])
 

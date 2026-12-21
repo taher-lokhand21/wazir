@@ -26,10 +26,10 @@ jobs:
         run: |
           curl -fsSL https://claude.ai/install.sh | bash
           export PATH="$HOME/.local/bin:$PATH"
-          cp -R . "$HOME/whatsapp-agent" && cd "$HOME/whatsapp-agent"
+          cp -R . "$HOME/wazir" && cd "$HOME/wazir"
           ./kit install --name CI --plan pro
           ./kit pair --no-open --wait 25 || true
-          test -s ~/.whatsapp-agent/bridge/store/qr.png && echo "The bridge reached WhatsApp and got a pairing code"
+          test -s ~/.wazir/bridge/store/qr.png && echo "The bridge reached WhatsApp and got a pairing code"
           ./kit doctor || true
           ./kit uninstall --delete-data
-          test ! -e ~/.whatsapp-agent
+          test ! -e ~/.wazir

@@ -1,5 +1,6 @@
-"""The three ways to power the agent. All of them run the same Claude Code
-binary; only the environment and the model names change."""
+"""The three ways to power the agent. A Claude plan and OpenRouter run Claude
+Code; only the environment and the model names change. "local" runs OpenCode
+with a model on this computer (local.py)."""
 from __future__ import annotations
 
 import os
@@ -27,7 +28,7 @@ class Brain:
 BRAINS = {
     "claude": Brain("claude", "Claude plan", True, True, True, "auto"),
     "openrouter": Brain("openrouter", "OpenRouter", False, False, False, "manual"),
-    "ollama": Brain("ollama", "Ollama (on this machine)", False, False, False, "manual"),
+    "local": Brain("local", "a model on this Mac (OpenCode + Ollama)", False, False, False, "manual"),
 }
 
 # plan -> settings. Opus on a $20 plan runs out quickly; Sonnet does this work well.
@@ -37,7 +38,7 @@ PLANS = {
     "ultra": {"model": "opus", "effort": "medium"},
 }
 
-DEFAULT_MODELS = {"openrouter": "anthropic/claude-haiku-5.5", "ollama": "gpt-oss:20b"}
+DEFAULT_MODELS = {"openrouter": "anthropic/claude-haiku-5.5", "local": "qwen3.5:4b"}
 
 
 def brain(cfg: Config) -> Brain:
@@ -55,8 +56,6 @@ def environment(cfg: Config, base: dict | None = None, key=lambda: keys.read("op
         if not secret:
             raise RuntimeError("no OpenRouter key saved; run ./kit key openrouter")
         env.update(ANTHROPIC_BASE_URL="https://openrouter.ai/api", ANTHROPIC_AUTH_TOKEN=secret, ANTHROPIC_API_KEY="")
-    elif b.name == "ollama":
-        env.update(ANTHROPIC_BASE_URL="http://127.0.0.1:11434", ANTHROPIC_AUTH_TOKEN="ollama", ANTHROPIC_API_KEY="")
     if b.name != "claude":
         # Claude Code also makes small background calls; keep them on the chosen model.
         for var in ("ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL"):

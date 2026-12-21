@@ -19,7 +19,7 @@ def respond(event: dict, bridge_port: int) -> dict | None:
 
 def main() -> int:
     try:
-        out = respond(json.load(sys.stdin), int(os.environ.get("WHATSAPP_AGENT_BRIDGE_PORT") or 0))
+        out = respond(json.load(sys.stdin), int(os.environ.get("WAZIR_BRIDGE_PORT") or 0))
     except Exception as exc:                      # exit code 2 blocks the tool call: fail closed
         print(f"the kit's safety check failed: {exc!r}", file=sys.stderr)
         return 2

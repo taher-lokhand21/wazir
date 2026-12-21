@@ -270,7 +270,7 @@ def test_no_rotation_while_main_is_working(cfg, state, reader, sender):
 def test_old_session_without_a_measurement_rotates_by_file_size(cfg, state, reader, sender, monkeypatch, tmp_path):
     big = tmp_path / "sess-OLD.jsonl"
     big.write_bytes(b"x" * (Router.BIG_TRANSCRIPT_BYTES + 1))
-    monkeypatch.setattr("agent.router.session_file", lambda cfg, sid: tmp_path / f"{sid}.jsonl")
+    monkeypatch.setattr("agent.runner.session_file", lambda cfg, sid: tmp_path / f"{sid}.jsonl")
     state.set("main_session", "sess-OLD")
     r, spawned, clock = make(cfg, state, reader, sender)
     r._remember("main", user="R u online")

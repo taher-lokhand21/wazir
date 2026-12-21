@@ -12,7 +12,7 @@ The agent is light because the AI runs somewhere else. On an M1 MacBook Air the 
 
 Roughly, macOS 13 runs on MacBook Pros and iMacs from 2017, and MacBook Airs and Mac minis from 2018. Check in the Apple menu, under About This Mac. Intel Macs stop at macOS 26, which is fine for this.
 
-To run models on the Mac itself, memory is what counts. See [the table in plans.md](plans.md#ollama). Ollama only uses the processor on Intel Macs, so expect it to be too slow there.
+To run the model on the Mac itself, memory is what counts: an 8 GB Mac can, slowly. See [which model fits](local.md#which-model-fits). Ollama only uses the processor on Intel Macs, so expect it to be too slow there.
 
 ## Setting up the spare Mac
 

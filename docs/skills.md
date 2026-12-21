@@ -49,7 +49,7 @@ Once you've [connected the two](main-computer.md), ask Claude Code on your main 
 
 ```
 Copy my skills trip-planner and my-voice to my agent (ssh agent-mac).
-Follow "From the owner's main computer" in ~/whatsapp-agent/AGENTS.md there.
+Follow "From the owner's main computer" in ~/wazir/AGENTS.md there.
 ```
 
 Resist copying everything. A handful the agent uses beats thirty it has to read past.

@@ -1,13 +1,13 @@
 #!/bin/bash
-# Sets up a personal WhatsApp agent on this Mac. It:
+# Sets up Wazir, a personal assistant you text on WhatsApp, on this Mac. It:
 #   1. installs Claude Code, if you don't have it
-#   2. downloads this kit to ~/whatsapp-agent
+#   2. downloads this kit to ~/wazir
 #   3. opens Claude Code there, which walks you through the rest
 # It never asks for your Mac password and changes nothing outside your home folder.
 set -euo pipefail
 
 main() {
-  local dir="$HOME/whatsapp-agent" url="https://github.com/taher-lokhand21/whatsapp-agent"
+  local dir="$HOME/wazir" url="https://github.com/taher-lokhand21/wazir"
   export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
   if [ "$(uname -s)" != "Darwin" ]; then
@@ -34,7 +34,7 @@ main() {
 
   cd "$dir"
   if [ -n "${KIT_NO_LAUNCH:-}" ] || ! { : </dev/tty; } 2>/dev/null; then
-    echo "Ready. Next: cd ~/whatsapp-agent && claude \"/setup\""; exit 0
+    echo "Ready. Next: cd ~/wazir && claude \"/setup\""; exit 0
   fi
   echo
   echo "Opening Claude Code. Sign in with your Claude account if it asks."

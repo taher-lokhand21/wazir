@@ -124,7 +124,7 @@ def install(cfg: Config, source: Path, name: str) -> Skill:
 
 
 def add(cfg: Config, source: str, names: list[str]) -> list[Skill]:
-    with tempfile.TemporaryDirectory(prefix="whatsapp-agent-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="wazir-") as tmp:
         root = download(source, Path(tmp)) if source.startswith("https://") else Path(source).expanduser().resolve()
         found = find(root)
         if not found:

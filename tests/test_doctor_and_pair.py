@@ -77,3 +77,12 @@ def test_json_and_versions():
     assert version("macOS 13.6.1") == (13, 6, 1) and version("") == ()
     out = json.loads(as_json([Check("a", "warn", "x"), Check("b", "bad", "y", "do z", "you")]))
     assert out["ready"] is False and out["checks"][1]["who"] == "you"
+
+
+def test_gmail_mcp_folders_live_in_the_work_folder(cfg):
+    from agent.cli import gmail_mcp_entry, save_tool
+    cfg.root.mkdir(parents=True)
+    save_tool(cfg, "gmail-mcp", gmail_mcp_entry(cfg, "/x/gmail-mcp"))
+    saved = json.loads((cfg.root / "extra-mcp.json").read_text())["mcpServers"]["gmail-mcp"]
+    assert saved["env"]["GMAIL_MCP_OUTBOX"] == str(cfg.paths.workspace / "to-send") and saved["command"] == "/x/gmail-mcp"
+    assert oct((cfg.root / "extra-mcp.json").stat().st_mode)[-3:] == "600"

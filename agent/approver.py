@@ -62,7 +62,7 @@ def request_text(code: str, tool: str, tool_input: dict) -> str:
 
 
 def lane() -> str:
-    return os.environ.get("WHATSAPP_AGENT_LANE", "main")
+    return os.environ.get("WAZIR_LANE", "main")
 
 
 def task_key(lane_name: str) -> str:

@@ -1,6 +1,6 @@
-# WhatsApp agent
+# Wazir
 
-Your own assistant, running on an old Mac at home, that you text on WhatsApp.
+Your own assistant, running on an old Mac at home, that you text on WhatsApp. A *wazir* was the king's trusted adviser: it handles things, and checks with you before anything important.
 
 It answers in your own chat ("Message yourself"). It can read your calendar, email and WhatsApp, search the web and work with files. **Before it sends, changes or deletes anything, it asks you, and nothing happens until you text back "y".**
 
@@ -11,11 +11,21 @@ It answers in your own chat ("Message yourself"). It can read your calendar, ema
 ## What you need
 
 - A Mac with macOS 13 or newer that can stay plugged in. An 8 GB MacBook Air is plenty. ([Which computers work](docs/hardware.md))
-- A paid Claude plan. The $20 Pro plan is the right place to start. ([Plans, and cheaper or private options](docs/plans.md))
+- A paid Claude plan. The $20 Pro plan is the right place to start. ([Plans, and cheaper or private options](docs/plans.md)) No plan? It can also run [entirely on the Mac](docs/local.md), free, slower and less capable.
 - WhatsApp on your phone.
 - Gmail and Google Calendar, if you want it to be useful on day one. ([Apps worth connecting](docs/apps.md))
 
 > **Before you start:** WhatsApp's terms don't allow unofficial apps, and this uses one to link your account. WhatsApp [says](https://faq.whatsapp.com/1217634902127718) it can restrict or ban accounts for that. Decide if you're comfortable linking your number.
+
+## What it's made of
+
+| Piece | What it does | You get it |
+|---|---|---|
+| **Wazir** (this repo) | Reads your own WhatsApp chat, runs the assistant, asks before anything goes out | The setup below |
+| **[whatsapp-mcp](https://github.com/taher-lokhand21/whatsapp-mcp)** | Links your WhatsApp to this Mac and lets the assistant read and send | Installed for you |
+| **[gmail-mcp](https://github.com/taher-lokhand21/gmail-mcp)** | All your Gmail accounts, plus Drive, Docs and Sheets | Optional: `./kit gmail` ([when to use it](docs/apps.md#several-google-accounts-or-no-claude-plan)) |
+| **Claude Code** | The brain, on your Claude plan or OpenRouter | Installed for you |
+| **OpenCode and Ollama** | A brain that runs entirely on your Mac | Optional: [fully local](docs/local.md) |
 
 ## Set it up
 
@@ -24,10 +34,10 @@ It answers in your own chat ("Message yourself"). It can read your calendar, ema
 On the Mac, press **⌘ Space**, type **Terminal**, press Return, and paste this:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/taher-lokhand21/whatsapp-agent/main/start.sh | bash
+curl -fsSL https://raw.githubusercontent.com/taher-lokhand21/wazir/main/start.sh | bash
 ```
 
-It installs [Claude Code](https://claude.com/claude-code) if you don't have it, downloads this kit to `~/whatsapp-agent`, and opens Claude there. [Read the script](start.sh) first if you like; it's short.
+It installs [Claude Code](https://claude.com/claude-code) if you don't have it, downloads this kit to `~/wazir`, and opens Claude there. [Read the script](start.sh) first if you like; it's short.
 
 ![Terminal with the start command](docs/images/start.png)
 
@@ -65,7 +75,7 @@ The page turns green when it works.
 
 ### 6. Text yourself
 
-The agent says hello in your own chat. Reply to it. A 🤖 on your message means it's got it.
+Wazir says hello in your own chat. Reply to it. A 🤖 on your message means it's got it.
 
 Last thing: Claude offers to keep the Mac awake with the lid shut. A password box opens on screen for that. Then put the Mac on a shelf, plugged in.
 
@@ -74,11 +84,11 @@ Last thing: Claude offers to keep the Mac awake with the lid shut. A password bo
 Paste this into it, on the Mac that will run the agent:
 
 ```
-Set up https://github.com/taher-lokhand21/whatsapp-agent on this Mac for me.
-Clone it to ~/whatsapp-agent and follow AGENTS.md.
+Set up https://github.com/taher-lokhand21/wazir on this Mac for me.
+Clone it to ~/wazir and follow AGENTS.md.
 ```
 
-[AGENTS.md](AGENTS.md) gives it every step, what to ask you, and what to do when something breaks. Any agent can do the installing. The assistant itself runs on Claude Code.
+[AGENTS.md](AGENTS.md) gives it every step, what to ask you, and what to do when something breaks. Any agent can do the installing. The assistant itself runs on Claude Code, or on OpenCode when it runs [fully local](docs/local.md).
 
 ## The permissions, all in one place
 
@@ -86,7 +96,7 @@ Clone it to ~/whatsapp-agent and follow AGENTS.md.
 
 | What | Why | Who says yes |
 |---|---|---|
-| Put files in `~/.whatsapp-agent` | Settings, your WhatsApp session, logs. Only your user can read them | Covered by `./kit` |
+| Put files in `~/.wazir` | Settings, your WhatsApp session, logs. Only your user can read them | Covered by `./kit` |
 | Download the WhatsApp bridge | [Open source](https://github.com/taher-lokhand21/whatsapp-mcp), checked against a fixed fingerprint | Covered by `./kit` |
 | Two background jobs | So it starts when you log in | Covered by `./kit` |
 | Link WhatsApp | To read and send as you | You, by scanning the code |
@@ -115,13 +125,14 @@ Text **/help** for the short list of commands, **/stop** to stop it mid-task, or
 - **[Reach it from your main computer](docs/main-computer.md).** Free with Tailscale. Your main Claude can then look after it for you.
 - **[Give it your skills and tools](docs/skills.md).** Bring over what you already use in Claude Code.
 - **[Let it put pages online](docs/publish.md).** Text it an idea, get back a link. Free with Cloudflare.
+- **[Run it fully local](docs/local.md).** Nothing leaves your Mac. Slower, and noticeably less capable.
 
 ## If something's wrong
 
 No 🤖 on your message within a few seconds means it's down. On the Mac:
 
 ```bash
-cd ~/whatsapp-agent && ./kit doctor
+cd ~/wazir && ./kit doctor
 ```
 
 ![The doctor command listing what works and how to fix what doesn't](docs/images/doctor.png)
@@ -134,6 +145,8 @@ Or run `claude` in that folder and say what you're seeing. It has the troublesho
 | `./kit doctor` | Find what's broken and how to fix it |
 | `./kit restart` / `./kit stop` | Turn it on and off |
 | `./kit skills` / `./kit tools` | See or change what it has been given |
+| `./kit gmail` | Add gmail-mcp for all your Gmail accounts |
+| `./kit brain local` | Switch to a model on this Mac ([what that means](docs/local.md)) |
 | `./kit update` | Get the newest version |
 | `./kit uninstall` | Remove it |
 
@@ -148,7 +161,7 @@ Or run `claude` in that folder and say what you're seeing. It has the troublesho
 
 Issues and pull requests are welcome. This is a community project with no promised support. [AGENTS.md](AGENTS.md) has notes on the code, and `uv run pytest` runs the tests without needing an account or a phone.
 
-Things that would help most: a Windows or Linux installer, reports from Intel Macs, and trying local models.
+Things that would help most: a Windows or Linux installer, reports from Intel Macs, and results from local models on bigger Macs.
 
 ## License
 

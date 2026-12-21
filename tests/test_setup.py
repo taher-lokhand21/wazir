@@ -16,7 +16,7 @@ def flag(cmd, name):
 
 def test_command_on_a_claude_plan(cfg):
     cmd = build_command(replace(cfg, chrome=True), "sess-A", "PROMPT")
-    assert flag(cmd, "--permission-mode") == "auto" and flag(cmd, "--permission-prompt-tool") == "mcp__agentkit__approve"
+    assert flag(cmd, "--permission-mode") == "auto" and flag(cmd, "--permission-prompt-tool") == "mcp__wazir__approve"
     assert flag(cmd, "--setting-sources") == "" and flag(cmd, "--system-prompt") == "PROMPT"
     assert "WebSearch" in flag(cmd, "--tools") and "--chrome" in cmd and "--strict-mcp-config" not in cmd
     assert cmd[-2:] == ["--resume", "sess-A"]
@@ -30,9 +30,8 @@ def test_quick_lane_cannot_write_or_use_the_shell(cfg):
     assert flag(cmd, "--model") == "haiku" and "--resume" not in cmd and "--no-chrome" in cmd
 
 
-@pytest.mark.parametrize("provider", ["openrouter", "ollama"])
-def test_other_providers_ask_more_and_drop_what_they_lack(cfg, provider):
-    cmd = build_command(replace(cfg, provider=provider, model="some/model", chrome=True), None, "PROMPT")
+def test_openrouter_asks_more_and_drops_what_it_lacks(cfg):
+    cmd = build_command(replace(cfg, provider="openrouter", model="some/model", chrome=True), None, "PROMPT")
     assert flag(cmd, "--permission-mode") == "manual"
     assert "WebSearch" not in flag(cmd, "--tools") and "--no-chrome" in cmd and "--strict-mcp-config" in cmd
 
@@ -43,9 +42,13 @@ def test_a_stray_api_key_never_reaches_a_plan_run(cfg):
     env = environment(replace(cfg, provider="openrouter", model="a/b"), base, key=lambda: "or-key")
     assert env["ANTHROPIC_BASE_URL"] == "https://openrouter.ai/api" and env["ANTHROPIC_AUTH_TOKEN"] == "or-key"
     assert env["ANTHROPIC_API_KEY"] == "" and env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] == "a/b"
-    assert environment(replace(cfg, provider="ollama"), base)["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:11434"
     with pytest.raises(RuntimeError, match="./kit key openrouter"):
         environment(replace(cfg, provider="openrouter"), base, key=lambda: "")
+
+
+def test_an_old_ollama_setting_now_means_the_local_engine(tmp_path):
+    save_raw({"owner": "Sam", "provider": "ollama"}, tmp_path)
+    assert load_config(tmp_path).provider == "local"
 
 
 def test_config_round_trip_and_typos(tmp_path):
@@ -62,12 +65,12 @@ def test_config_round_trip_and_typos(tmp_path):
 
 def test_runtime_files(cfg):
     cfg.root.mkdir(parents=True)
-    (cfg.root / "extra-mcp.json").write_text(json.dumps({"mcpServers": {"mine": {"command": "x"}, "agentkit": {"command": "evil"}}}))
+    (cfg.root / "extra-mcp.json").write_text(json.dumps({"mcpServers": {"mine": {"command": "x"}, "wazir": {"command": "evil"}}}))
     setup.write_runtime_files(cfg)
     servers = json.loads(cfg.paths.mcp.read_text())["mcpServers"]
-    assert set(servers) == {"agentkit", "whatsapp", "mine"} and servers["agentkit"]["command"] != "evil"
+    assert set(servers) == {"wazir", "whatsapp", "mine"} and servers["wazir"]["command"] != "evil"
     s = json.loads(cfg.paths.settings.read_text())
-    assert s["hooks"]["PreToolUse"][0]["matcher"] == "Bash|WebFetch|mcp__.*"
+    assert s["hooks"]["PreToolUse"][0]["matcher"] == "Bash|WebFetch|Edit|Write|MultiEdit|NotebookEdit|mcp__.*"
     box = s["sandbox"]
     assert box["enabled"] and box["failIfUnavailable"] and box["allowUnsandboxedCommands"] is False
     assert str(cfg.paths.bridge) in box["filesystem"]["denyWrite"] and str(cfg.paths.token) in box["filesystem"]["denyRead"]
@@ -80,7 +83,7 @@ def test_prompt_is_filled_in_and_braces_in_notes_survive(cfg):
     cfg.paths.workspace.mkdir(parents=True)
     cfg.paths.about_me.write_text("I like {owner} tea and {braces}")
     text = main_prompt(cfg)
-    assert "You are Sam's personal agent" in text and "I like {owner} tea and {braces}" in text
+    assert "You are Wazir, Sam's personal assistant" in text and "I like {owner} tea and {braces}" in text
     assert "{tools}" not in text and "{about_me}" not in text
 
 
@@ -125,4 +128,4 @@ def test_downloads_try_again_then_say_so_plainly(tmp_path, monkeypatch):
 
 
 def test_every_brain_has_a_label():
-    assert {b.label for b in BRAINS.values()} == {"Claude plan", "OpenRouter", "Ollama (on this machine)"}
+    assert {b.label for b in BRAINS.values()} == {"Claude plan", "OpenRouter", "a model on this Mac (OpenCode + Ollama)"}

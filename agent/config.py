@@ -1,7 +1,7 @@
 """Where everything lives, and the settings `./kit` writes.
 
 Code stays in the folder you cloned. Everything personal (settings, WhatsApp
-session, messages, logs) stays in ~/.whatsapp-agent, readable only by you.
+session, messages, logs) stays in ~/.wazir, readable only by you.
 There are no built-in phone numbers or addresses, so nothing can message a
 real person by accident; tests build Config directly with fixture values.
 """
@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parent.parent
 
 
 def home() -> Path:
-    return Path(os.environ.get("WHATSAPP_AGENT_HOME") or "~/.whatsapp-agent").expanduser()
+    return Path(os.environ.get("WAZIR_HOME") or "~/.wazir").expanduser()
 
 
 @dataclass(frozen=True)
@@ -53,7 +53,7 @@ class Config:
     reply_to: str = ""
     bridge_port: int = 8080
     claude_bin: str = "claude"
-    # What powers the agent: "claude" (your plan), "openrouter" or "ollama". See brains.py.
+    # What powers the agent: "claude" (your plan), "openrouter", or "local" (OpenCode + Ollama). See brains.py.
     provider: str = "claude"
     model: str = "sonnet"
     effort: str = "medium"
@@ -79,6 +79,12 @@ class Config:
     quick_turns: int = 6
     quick_idle_s: int = 10 * 60
     quick_timeout_s: int = 60
+    # Local model: the kit runs its own Ollama on this port, and OpenCode on the other. See local.py.
+    opencode_bin: str = "opencode"
+    opencode_port: int = 4791
+    ollama_bin: str = "ollama"
+    ollama_port: int = 11435
+    ollama_context: int = 32768
 
     @property
     def paths(self) -> Paths:
@@ -87,6 +93,10 @@ class Config:
     @property
     def bridge_url(self) -> str:
         return f"http://127.0.0.1:{self.bridge_port}"
+
+    @property
+    def ollama_url(self) -> str:
+        return f"http://127.0.0.1:{self.ollama_port}"
 
 
 _FIELDS = {f.name for f in fields(Config)} - {"root"}
@@ -119,6 +129,8 @@ def load_config(root: Path | None = None) -> Config:
     if unknown:
         raise ValueError(f"unknown settings in {Paths(root).config}: {', '.join(sorted(unknown))}")
     raw["self_jids"] = frozenset(raw.get("self_jids", []))
+    if raw.get("provider") == "ollama":          # the name before OpenCode ran local models
+        raw["provider"] = "local"
     if "command_devices" in raw:
         raw["command_devices"] = tuple(raw["command_devices"])
     cfg = Config(root=root, **raw)

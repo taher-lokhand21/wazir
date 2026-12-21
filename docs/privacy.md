@@ -1,6 +1,6 @@
 # Where your data goes
 
-**Stays on your Mac,** in `~/.whatsapp-agent`, readable only by your user:
+**Stays on your Mac,** in `~/.wazir`, readable only by your user:
 - A copy of your WhatsApp messages from the day you link it, plus the history your phone hands over. This is a normal database file. Turn on FileVault if the Mac could be stolen.
 - The WhatsApp session. Anyone who copies this file can act as you on WhatsApp, so don't back it up anywhere shared.
 - Your notes, settings and logs.
@@ -11,7 +11,7 @@
 |---|---|
 | A Claude plan | Anthropic, under [its privacy policy](https://www.anthropic.com/legal/privacy). Check the training setting in your Claude account |
 | OpenRouter | OpenRouter, then whichever company hosts the model. You can require hosts that don't store prompts |
-| Ollama (local model) | Nowhere |
+| A model on your Mac ([local](local.md)) | Nowhere. Only what the tools themselves fetch, such as a web page |
 
 This project has no server and collects nothing.
 
@@ -23,6 +23,7 @@ Remember that your chats include other people's messages. If a conversation shou
 - **You see everything you approve.** Every field of the request is shown, and it says so if a long one was cut.
 - **"Always" is limited.** You can stop it asking about, say, calendar changes. It will always ask before sending messages, spending money, deleting or running risky commands.
 - **It only obeys your phone.** Orders typed on any other linked device are ignored, and you get a warning.
+- **On [the local model](local.md) there is no shell at all,** and the kit checks every file it reads.
 - **Its shell runs in a macOS sandbox.** Commands can only write inside the agent's work folder. They can't read your SSH keys, passwords, Chrome data or the kit's own secrets, and they can't touch its settings, approvals or the WhatsApp database. macOS enforces this, whatever the command says.
 
 - **Skills lose their special powers.** A skill can ask to run programs or skip questions. The kit removes both when you add one.

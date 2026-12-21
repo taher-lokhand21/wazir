@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import socket
 import sqlite3
 import sys
 import tempfile
@@ -89,8 +90,11 @@ class PretendBridge:
 
 
 def demo_config(cfg: Config, root: Path, port: int) -> Config:
+    with socket.socket() as s:                    # the real agent may be using OpenCode's usual port
+        s.bind(("127.0.0.1", 0))
+        opencode_port = s.getsockname()[1]
     return replace(cfg, root=root, bridge_port=port, self_jids=frozenset({DEMO_CHAT}), reply_to=DEMO_CHAT,
-                   prewarm=False, poll_interval_s=0.2)
+                   prewarm=False, poll_interval_s=0.2, opencode_port=opencode_port)
 
 
 def run(cfg: Config) -> int:
@@ -98,7 +102,7 @@ def run(cfg: Config) -> int:
     from .router import build
     from .setup import write_runtime_files
 
-    root = Path(tempfile.mkdtemp(prefix="whatsapp-agent-demo-"))
+    root = Path(tempfile.mkdtemp(prefix="wazir-demo-"))
     done = threading.Event()
 
     def show(text: str) -> None:
@@ -125,7 +129,7 @@ def run(cfg: Config) -> int:
 
         worker = threading.Thread(target=loop, daemon=True)
         worker.start()
-        print("Demo: this window stands in for WhatsApp. Type a message, or q to quit.\n"
+        print("Wazir demo: this window stands in for WhatsApp. Type a message, or q to quit.\n"
               "Your connected apps are real, so a yes to a request really does it.\n")
         print("> ", end="", flush=True)
         for line in sys.stdin:
@@ -134,7 +138,7 @@ def run(cfg: Config) -> int:
             if line.strip():
                 bridge.type(line.strip())
         else:                                         # piped input: wait for the answers before leaving
-            deadline = time.time() + 180
+            deadline = time.time() + (900 if demo.provider == "local" else 180)
             time.sleep(1)
             while time.time() < deadline and router.conv.pending:
                 time.sleep(0.3)
@@ -144,8 +148,7 @@ def run(cfg: Config) -> int:
     finally:
         done.set()
         if router is not None:
-            router.conv.kill()
-            router._kill_fast()
+            router.shutdown()
         bridge.close()
         shutil.rmtree(root, ignore_errors=True)
     print()

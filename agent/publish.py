@@ -122,7 +122,7 @@ def multipart(parts: list[tuple[str, str, bytes]]) -> tuple[bytes, str]:
 
 def http(method: str, url: str, token: str, body: bytes | None = None, kind: str = "application/json") -> dict:
     req = urllib.request.Request(url, data=body, method=method, headers={
-        "Authorization": f"Bearer {token}", "User-Agent": "whatsapp-agent-kit", **({"Content-Type": kind} if body is not None else {})})
+        "Authorization": f"Bearer {token}", "User-Agent": "wazir", **({"Content-Type": kind} if body is not None else {})})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.loads(r.read() or b"{}")

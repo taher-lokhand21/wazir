@@ -1,6 +1,6 @@
 # For the agent setting this up
 
-This repo turns a spare Mac into a personal agent its owner texts on WhatsApp. You are probably here because someone said "set me up". They may have never used a terminal. You run the commands; they do only what needs a human.
+This repo is Wazir: it turns a spare Mac into a personal assistant its owner texts on WhatsApp. You are probably here because someone said "set me up". They may have never used a terminal. You run the commands; they do only what needs a human.
 
 ## The one permission
 
@@ -17,15 +17,15 @@ Talk in short, plain sentences. One step at a time. Say what is about to happen 
 **2. Explain and ask.** Tell them, in your own words:
 - The agent reads their WhatsApp and any apps they connect. It looks things up by itself and asks them on WhatsApp before it sends, changes or deletes anything.
 - WhatsApp's terms don't allow unofficial apps like this, and WhatsApp can restrict or ban an account that links one. This is their real number, so it's their decision.
-- Messages the agent works on go to the company running the AI model (Anthropic, on a Claude plan). With Ollama nothing leaves the Mac.
+- Messages the agent works on go to the company running the AI model (Anthropic, on a Claude plan). With a local model nothing leaves the Mac.
 
 If they already run another WhatsApp agent on this number, it has to be turned off first, or both will answer.
 
 Then ask what name the agent should call them, and whether they want to go ahead. Stop if they don't.
 
-**3. Install.** `./kit install --name "Their Name"`. It finds their Claude plan and picks sensible models. Only if they have no paid Claude plan, read `docs/plans.md` with them and add `--brain openrouter` or `--brain ollama`; for OpenRouter run `./kit key openrouter` next.
+**3. Install.** `./kit install --name "Their Name"`. It finds their Claude plan and picks sensible models. Only if they have no paid Claude plan, or want nothing to leave the Mac, read `docs/plans.md` with them and add `--brain openrouter` or `--brain local`. For OpenRouter, run `./kit key openrouter` next. For local, tell them first that answers take a minute or more and are wrong more often (`docs/local.md` has the test results), and that it downloads a model of 3 to 37 GB, so run it with a long timeout.
 
-**4. Connect apps** (Claude plan only). `./kit connect` opens the page. Ask them to connect **Gmail** and **Google Calendar**, and tell you when done. Check with `./kit connect --check`. These two are enough to start.
+**4. Connect apps.** On a Claude plan: `./kit connect` opens the page. Ask them to connect **Gmail** and **Google Calendar**, and tell you when done. Check with `./kit connect --check`. These two are enough to start. Without a Claude plan, or with several Google accounts, use gmail-mcp instead: walk them through making a Google key ([its step 1](https://github.com/taher-lokhand21/gmail-mcp#1-make-a-google-key)), then `./kit gmail --key PATH_TO_THE_FILE` and `./kit gmail --add THEIR_EMAIL` (a Google sign-in opens on screen).
 
 **5. Link WhatsApp.** `./kit pair` opens a page with a code to scan and waits up to 9 minutes, so run it with a 10-minute timeout. When it's linked, the kit starts the agent and texts them. Ask them to reply to that message from their phone.
 
@@ -44,7 +44,7 @@ When they've used it for a few days, offer the next steps one at a time: more ap
 You're on their main Mac, and the agent's Mac answers to `ssh agent-mac` (or another name they gave you). Run kit commands like this:
 
 ```bash
-ssh agent-mac 'cd ~/whatsapp-agent && ./kit doctor'
+ssh agent-mac 'cd ~/wazir && ./kit doctor'
 ```
 
 - **Checking and fixing.** `doctor`, `logs`, `restart` and `update` all work over SSH. Don't judge the Claude sign-in by running `claude` over SSH: macOS hides it from remote sessions. `./kit doctor` checks it properly.
@@ -53,13 +53,13 @@ ssh agent-mac 'cd ~/whatsapp-agent && ./kit doctor'
 
 ```bash
 rsync -a ~/.claude/skills/NAME agent-mac:kit-inbox/
-ssh agent-mac 'cd ~/whatsapp-agent && ./kit skills add ~/kit-inbox/NAME'
+ssh agent-mac 'cd ~/wazir && ./kit skills add ~/kit-inbox/NAME'
 ```
 
   Restart once at the end. If a skill needs a program, check that it's on the agent's Mac too.
 - **Copying tools.** The program has to be installed on the agent's Mac first. Add it to Claude Code there with `claude mcp add --scope user`, then `./kit tools import NAME`. Sign-ins that open a browser need the screen. Never paste a key into a command; the owner can type it there.
 - **One way only.** Never give the agent's Mac a key or password for this computer.
-- **Leave alone:** `~/.whatsapp-agent/bridge/store` and `~/.whatsapp-agent/state`. They hold the owner's WhatsApp session, messages and approvals.
+- **Leave alone:** `~/.wazir/bridge/store` and `~/.wazir/state`. They hold the owner's WhatsApp session, messages and approvals.
 
 ## When something breaks
 
@@ -78,9 +78,9 @@ ssh agent-mac 'cd ~/whatsapp-agent && ./kit skills add ~/kit-inbox/NAME'
 
 Python 3.11+, two dependencies (`mcp` and `certifi`). Run `uv run pytest` before and after a change.
 
-- `agent/router.py` reads the owner's own chat and runs the show. `runner.py` keeps Claude Code processes alive. `policy.py` decides what needs a yes. `approver.py` asks on WhatsApp and holds the agent's own tools. `publish.py` puts pages on Cloudflare. `skills.py` cleans and adds skills. `setup.py`, `pair.py`, `doctor.py` and `cli.py` are the `./kit` commands.
-- Settings, messages and logs live in `~/.whatsapp-agent`, never in this folder. Don't commit anything from there.
+- `agent/router.py` reads the owner's own chat and runs the show. `runner.py` keeps Claude Code processes alive. `local.py` is the other engine: OpenCode with a model in Ollama, its tool requests answered by `policy.py`. `policy.py` decides what needs a yes. `approver.py` asks on WhatsApp and holds the agent's own tools. `publish.py` puts pages on Cloudflare. `skills.py` cleans and adds skills. `setup.py`, `pair.py`, `doctor.py` and `cli.py` are the `./kit` commands.
+- Settings, messages and logs live in `~/.wazir`, never in this folder. Don't commit anything from there.
 - Tests use `PretendBridge` and a recipient that can't exist. Never point a test at a real bridge or number.
 - `policy.py` fails closed. A tool it doesn't recognise asks first. Keep it that way, and add a test for every rule you change.
-- Safety has two layers: `policy.py` reads the request, and the sandbox in `setup.py` holds even when a command is disguised. The agent can write to `~/.whatsapp-agent/workspace`, so never load code or settings from there.
+- Safety has two layers: `policy.py` reads the request, and the sandbox in `setup.py` holds even when a command is disguised. The agent can write to `~/.wazir/workspace`, so never load code or settings from there.
 - Everyone who installs this trusts it with their messages. Prefer the boring, small change.

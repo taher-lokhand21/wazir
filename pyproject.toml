@@ -1,7 +1,7 @@
 [project]
-name = "whatsapp-agent"
+name = "wazir"
 version = "0.1.0"
-description = "A personal agent on your own computer that you text on WhatsApp. Runs on Claude Code."
+description = "Wazir: a personal assistant on your own computer that you text on WhatsApp."
 requires-python = ">=3.11"
 dependencies = ["mcp>=1.20,<2", "certifi"]
 

@@ -63,7 +63,7 @@ def computer() -> list[Check]:
     parts = REPO.relative_to(Path.home()).parts if REPO.is_relative_to(Path.home()) else ()
     if parts and parts[0] in ("Documents", "Desktop", "Downloads", "Library"):
         out.append(Check("Kit folder", "bad", f"it's in ~/{parts[0]}, which macOS hides from background jobs",
-                         f"Move it: mv '{REPO}' ~/whatsapp-agent, then run ./kit install again from there.", "you"))
+                         f"Move it: mv '{REPO}' ~/wazir, then run ./kit install again from there.", "you"))
     else:
         out.append(Check("Kit folder", "ok", str(REPO)))
     return out
@@ -79,7 +79,7 @@ def in_login_session(command: list[str], seconds: int = 20) -> str:
     macOS locks the Keychain for remote sessions, so over SSH a working Claude
     sign-in looks signed out. A one-off background job sees what the agent sees."""
     label = f"{setup.LABEL}.check.{os.getpid()}"
-    with tempfile.TemporaryDirectory(prefix="whatsapp-agent-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="wazir-") as tmp:
         out = Path(tmp) / "out"
         script = f"{shlex.join(command)} > {shlex.quote(str(out))}.part 2>/dev/null; mv {shlex.quote(str(out))}.part {shlex.quote(str(out))}; sleep 60"
         subprocess.run(["/bin/launchctl", "submit", "-l", label, "--", "/bin/sh", "-c", script], capture_output=True)
@@ -145,30 +145,28 @@ def engine(cfg: Config) -> list[Check]:
     if b.name == "openrouter":
         return [Check("OpenRouter key", "ok", "saved in Keychain") if key_saved("openrouter") else
                 Check("OpenRouter key", "bad", "none saved", "./kit key openrouter (a box opens on screen; paste the key there)", "you")]
-    if b.name == "ollama":
-        try:
-            with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=5) as r:
-                names = [m["name"] for m in json.load(r)["models"]]
-        except (OSError, ValueError, KeyError):
-            return [Check("Ollama", "bad", "not running", "Open the Ollama app, or install it from https://ollama.com/download", "you")]
-        if cfg.model not in names and f"{cfg.model}:latest" not in names:
-            return [Check("Ollama", "bad", f"{cfg.model} isn't downloaded", f"ollama pull {cfg.model}", "you")]
-        return [ollama_context(cfg)]
+    if b.name == "local":
+        return local_engine(cfg)
     return []
 
 
-def ollama_context(cfg: Config) -> Check:
-    """Ollama's default context is 4k under 24 GB of memory. The agent's own instructions need more than that."""
-    try:
-        with urllib.request.urlopen("http://127.0.0.1:11434/api/ps", timeout=5) as r:
-            loaded = {m["name"]: m.get("context_length") or 0 for m in json.load(r)["models"]}
-    except (OSError, ValueError, KeyError):
-        loaded = {}
-    size = loaded.get(cfg.model) or loaded.get(f"{cfg.model}:latest")
-    if size and size < 32_000:
-        return Check("Ollama", "bad", f"{cfg.model} only has room for {size:,} tokens",
-                     "In the Ollama app: Settings > Context length > 64k. Then ./kit restart", "you")
-    return Check("Ollama", "ok", cfg.model + (f", {size:,} tokens of room" if size else ""))
+def local_engine(cfg: Config) -> list[Check]:
+    from . import local
+    out = []
+    if not Path(cfg.opencode_bin).exists():
+        out.append(Check("OpenCode", "bad", "not installed", "./kit brain local", "agent"))
+    else:
+        v = local.opencode_version(cfg.opencode_bin)
+        out.append(Check("OpenCode", "ok", ".".join(map(str, v))) if v >= local.MIN_OPENCODE else
+                   Check("OpenCode", "bad", f"{'.'.join(map(str, v)) or 'unknown version'} is too old", "opencode upgrade", "agent"))
+    names = local.ollama_models(cfg)
+    if names is None:
+        out.append(Check("Ollama", "bad", f"not answering on port {cfg.ollama_port}", "./kit restart", "agent"))
+    elif not local.has_model(names, cfg.model):
+        out.append(Check("Ollama", "bad", f"{cfg.model} isn't downloaded", "./kit brain local", "agent"))
+    else:
+        out.append(Check("Ollama", "ok", f"{cfg.model}, {cfg.ollama_context:,} tokens of room"))
+    return out
 
 
 def port_open(port: int) -> bool:

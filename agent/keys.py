@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 
-SERVICES = {"openrouter": "whatsapp-agent-openrouter", "cloudflare": "whatsapp-agent-cloudflare"}
+SERVICES = {"openrouter": "wazir-openrouter", "cloudflare": "wazir-cloudflare"}
 VARIABLES = {"openrouter": "OPENROUTER_API_KEY", "cloudflare": "CLOUDFLARE_API_TOKEN"}      # used off the Mac
 
 

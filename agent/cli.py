@@ -1,9 +1,10 @@
-"""./kit: every setup and upkeep step, one command each."""
+"""./kit: every step of setting up and looking after Wazir, one command each."""
 from __future__ import annotations
 
 import argparse
 import getpass
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -13,7 +14,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from . import brains, doctor, keys, publish, setup, skills
+from . import brains, doctor, keys, local, publish, setup, skills
 from .bridge import BridgeSender
 from .config import REPO, Config, home, load_config, load_raw, save_raw, write_private
 from .pair import Page, linked_account
@@ -75,16 +76,18 @@ def cmd_install(args) -> int:
         raw["bridge_port"] = args.port or free_port()
     if args.chrome is not None or fresh:
         raw["chrome"] = bool(args.chrome)
-    if provider == "claude":
+    if provider != "local" and args.brain:
+        for key in ("rotate_ctx_tokens", "rotate_hard_tokens"):      # the local model's shorter conversations
+            raw.pop(key, None)
+    if provider == "local":
+        prepare_local(raw, args.model, fresh or bool(args.brain))
+    elif provider == "claude":
         if fresh or args.plan or args.brain:
             plan = args.plan or doctor.claude_status(claude).get("subscriptionType") or "pro"
             raw.update(brains.PLANS.get(plan, brains.PLANS["pro"]))
-            memory = int(subprocess.run(["/usr/sbin/sysctl", "-n", "hw.memsize"], capture_output=True, text=True).stdout)
-            raw["quick_lane"] = memory >= 12 * doctor.GB
+            raw["quick_lane"] = memory() >= 12 * doctor.GB
     elif fresh or args.brain:
         raw.update(model=brains.DEFAULT_MODELS[provider], effort="medium", quick_lane=False)
-        if provider == "ollama":
-            raw["task_timeout_s"] = 2 * 3600
     if args.model:
         raw["model"] = args.model
     save_raw(raw)
@@ -92,6 +95,8 @@ def cmd_install(args) -> int:
     setup.write_runtime_files(cfg)
     say(f"✅ Settings for {cfg.owner}: {brains.brain(cfg).label}, {cfg.model}"
         + (f" with {cfg.quick_model} for quick questions" if cfg.quick_lane else ""))
+    if provider == "local":
+        start_local(cfg)
     say(f"✅ WhatsApp bridge: {setup.install_bridge(cfg)}")
     if linked_account(cfg.paths.session_db) and cfg.reply_to:
         start(cfg)
@@ -102,8 +107,65 @@ def cmd_install(args) -> int:
 
 
 def start(cfg: Config) -> None:
-    for job in setup.JOBS:
+    for job in setup.jobs(cfg):
         setup.start_job(cfg, job)
+    for job in set(setup.JOBS) - set(setup.jobs(cfg)):
+        setup.stop_job(job, remove=True)          # e.g. the kit's Ollama after switching back to a Claude plan
+
+
+def memory() -> int:
+    return int(subprocess.run(["/usr/sbin/sysctl", "-n", "hw.memsize"], capture_output=True, text=True).stdout)
+
+
+def brew_install(name: str) -> str | None:
+    """Install with Homebrew when it's there. Returns the program's path, or None."""
+    found = local.find_program(name)
+    if found:
+        return found
+    brew = shutil.which("brew", path="/opt/homebrew/bin:/usr/local/bin")
+    if not brew:
+        return None
+    say(f"Installing {name} with Homebrew...")
+    subprocess.run([brew, "install", name], capture_output=True, text=True)
+    return local.find_program(name)
+
+
+def prepare_local(raw: dict, model: str | None, refresh: bool) -> None:
+    """Settings for a model on this Mac: find or install Ollama and OpenCode, and pick a model that fits."""
+    ollama = brew_install("ollama")
+    if not ollama:
+        sys.exit("❌ Ollama isn't installed. Download it from https://ollama.com/download, open it once, "
+                 "then run this again.")
+    opencode = brew_install("opencode")
+    if not opencode:
+        sys.exit("❌ OpenCode isn't installed. Run: curl -fsSL https://opencode.ai/install | bash\nThen run this again.")
+    if local.opencode_version(opencode) < local.MIN_OPENCODE and shutil.which("brew", path="/opt/homebrew/bin:/usr/local/bin"):
+        subprocess.run([shutil.which("brew", path="/opt/homebrew/bin:/usr/local/bin"), "upgrade", "opencode"],
+                       capture_output=True, text=True)
+        opencode = local.find_program("opencode") or opencode
+    if local.opencode_version(opencode) < local.MIN_OPENCODE:
+        sys.exit(f"❌ OpenCode at {opencode} is older than {'.'.join(map(str, local.MIN_OPENCODE))}. Run: opencode upgrade")
+    picked, context = local.pick_model(memory())
+    if refresh or "ollama_context" not in raw:
+        raw.update(model=model or picked, ollama_context=context, effort="medium", quick_lane=False,
+                   rotate_ctx_tokens=context // 2, rotate_hard_tokens=context * 3 // 4)
+    raw.update(ollama_bin=ollama, opencode_bin=opencode)
+    for key, first in (("ollama_port", 11435), ("opencode_port", 4791)):
+        if key not in raw:
+            raw[key] = next(p for p in range(first, first + 40) if not doctor.port_open(p))
+
+
+def start_local(cfg: Config) -> None:
+    setup.start_job(cfg, "ollama")
+    if not wait_for(lambda: local.ollama_models(cfg) is not None, 30):
+        sys.exit(f"❌ Ollama didn't start. See {cfg.paths.logs / 'ollama.log'}")
+    if not local.has_model(local.ollama_models(cfg) or [], cfg.model):
+        say(f"Downloading {cfg.model}. It's a few gigabytes, so this can take a while...")
+        env = dict(os.environ, OLLAMA_HOST=f"127.0.0.1:{cfg.ollama_port}")
+        if subprocess.run([cfg.ollama_bin, "pull", cfg.model], env=env).returncode != 0:
+            sys.exit(f"❌ Couldn't download {cfg.model}. Check the name at https://ollama.com/library")
+    say(f"✅ {cfg.model} runs on this Mac. Nothing you send it leaves the Mac, but answers are slower and "
+        "less reliable than Claude's. See docs/local.md")
 
 
 def wait_for(test, seconds: float, every: float = 1.0) -> bool:
@@ -157,7 +219,7 @@ def cmd_pair(args) -> int:
 def hello(cfg: Config) -> int:
     """The only message the installer ever sends, and only to your own chat."""
     sender = BridgeSender(cfg.bridge_url, cfg.reply_to, token_file=cfg.paths.token)
-    ok = sender.send(f"Hi {cfg.owner}, I'm up. Text me here like you would a person.\n\n"
+    ok = sender.send(f"Salaam {cfg.owner}, I'm Wazir, and I'm up. Text me here like you would a person.\n\n"
                      "Try: *what's on my calendar tomorrow?*\n\n"
                      "I look things up on my own. Before I send, change or delete anything, I ask you here first. "
                      "Send */help* for the rest.")
@@ -209,7 +271,7 @@ def need_screen(what: str) -> None:
 
 def ask_secret(label: str) -> str:
     return (dialog(f'text returned of (display dialog "Paste your {label}. It goes straight into your Mac\'s Keychain, and the agent never sees it." '
-                   'default answer "" with hidden answer with title "WhatsApp agent")') or "").strip()
+                   'default answer "" with hidden answer with title "Wazir")') or "").strip()
 
 
 def cmd_key(args) -> int:
@@ -268,6 +330,55 @@ def cmd_skills(args) -> int:
     return 0
 
 
+GMAIL_MCP = "git+https://github.com/taher-lokhand21/gmail-mcp"
+
+
+def gmail_mcp_entry(cfg: Config, command: str) -> dict:
+    # Its usual folders are in Downloads, where Wazir can't write, so they move into its work folder.
+    box = cfg.paths.workspace
+    return {"type": "stdio", "command": command, "args": [],
+            "env": {"GMAIL_MCP_INBOX": str(box / "saved"), "GMAIL_MCP_OUTBOX": str(box / "to-send")}}
+
+
+def save_tool(cfg: Config, name: str, entry: dict | None) -> None:
+    path = cfg.root / "extra-mcp.json"
+    mine = json.loads(path.read_text()).get("mcpServers", {}) if path.exists() else {}
+    if entry is None:
+        mine.pop(name, None)
+    else:
+        mine[name] = entry
+    write_private(path, json.dumps({"mcpServers": mine}, indent=2) + "\n")
+
+
+def cmd_gmail(args) -> int:
+    """Install gmail-mcp, give it the Google key, and sign in to accounts."""
+    cfg = load_config()
+    if not load_raw():
+        sys.exit("Run ./kit install first.")
+    uv = setup.find("uv")
+    if args.key or args.add or not shutil.which("gmail-mcp", path=str(Path.home() / ".local/bin")):
+        r = subprocess.run([uv, "tool", "install", "--quiet", "--upgrade", GMAIL_MCP], capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.exit(f"❌ Couldn't install gmail-mcp: {r.stderr.strip()[-300:]}")
+    program = str(Path.home() / ".local/bin/gmail-mcp")
+    if args.key:
+        # gmail-mcp reads the file and keeps the key in the Keychain; Wazir only passes the file's location.
+        r = subprocess.run([program, "setup", args.key], input="\n", capture_output=True, text=True)
+        say(r.stdout.strip().splitlines()[0] if r.returncode == 0 else f"❌ {r.stderr.strip() or r.stdout.strip()}")
+        if r.returncode != 0:
+            return 1
+    for email in args.add:
+        need_screen("A Google sign-in")
+        say(f"Opening Google's sign-in for {email}. Pick that account and tick every box.")
+        r = subprocess.run([program, "add", email], capture_output=True, text=True)
+        say(("✅ " if r.returncode == 0 else "❌ ") + (r.stdout.strip().splitlines()[-1] if r.stdout.strip() else r.stderr.strip()))
+    save_tool(cfg, "gmail-mcp", gmail_mcp_entry(cfg, program))
+    listed = subprocess.run([program, "list"], capture_output=True, text=True).stdout.strip()
+    say("Signed in: " + (", ".join(listed.split()) if "@" in listed else "nobody yet"))
+    say("Setup steps: https://github.com/taher-lokhand21/gmail-mcp#set-it-up . Then ./kit restart")
+    return 0
+
+
 def cmd_tools(args) -> int:
     """Tool servers beyond the built-in ones, kept in extra-mcp.json."""
     cfg = load_config()
@@ -278,7 +389,7 @@ def cmd_tools(args) -> int:
     if args.action == "import":
         source = Path("~/.claude.json").expanduser()
         available = json.loads(source.read_text()).get("mcpServers", {}) if source.exists() else {}
-        available = {n: s for n, s in available.items() if n not in ("whatsapp", "agentkit")}
+        available = {n: s for n, s in available.items() if n not in ("whatsapp", "wazir")}
         if not args.items:
             say("Claude Code on this Mac has: " + (", ".join(available) or "none") + "\nPick with: ./kit tools import NAME...")
             return 0
@@ -287,9 +398,8 @@ def cmd_tools(args) -> int:
                 say(f"❌ Claude Code on this Mac has no tool called {name}. Add it with: claude mcp add")
                 return 1
             mine[name] = {k: v for k, v in available[name].items() if k in ("type", "command", "args", "env", "url", "headers")}
-            if name == "gmail-mcp":          # its usual folders are in Downloads, where the agent can't write
-                box = cfg.paths.workspace
-                mine[name].setdefault("env", {}).update(GMAIL_MCP_INBOX=str(box / "saved"), GMAIL_MCP_OUTBOX=str(box / "to-send"))
+            if name == "gmail-mcp":
+                mine[name] = gmail_mcp_entry(cfg, mine[name].get("command", "gmail-mcp"))
             say(f"✅ {name}")
     elif args.action == "remove":
         for name in args.items:
@@ -309,7 +419,7 @@ def cmd_awake(args) -> int:
     need_screen("The password box")
     value = "0" if args.off else "1"
     why = "let this Mac sleep again" if args.off else "keep this Mac awake with the lid shut, so your agent can answer"
-    done = dialog(f'do shell script "/usr/bin/pmset -a disablesleep {value}" with prompt "The WhatsApp agent wants to {why}." '
+    done = dialog(f'do shell script "/usr/bin/pmset -a disablesleep {value}" with prompt "Wazir wants to {why}." '
                   "with administrator privileges")
     if done is None:
         say("Not changed (password box cancelled).")
@@ -371,12 +481,12 @@ def cmd_demo(args) -> int:
     return run(cfg)
 
 
-KIT_URL = "https://github.com/taher-lokhand21/whatsapp-agent/archive/refs/heads/main.tar.gz"
+KIT_URL = "https://github.com/taher-lokhand21/wazir/archive/refs/heads/main.tar.gz"
 
 
 def download_kit() -> None:
     """Update a copy that start.sh downloaded without git. Settings live elsewhere, so they're untouched."""
-    with tempfile.TemporaryDirectory(prefix="whatsapp-agent-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="wazir-") as tmp:
         archive = Path(tmp) / "kit.tar.gz"
         setup.download(KIT_URL, archive)
         with tarfile.open(archive) as t:
@@ -415,7 +525,7 @@ def cmd_uninstall(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="./kit", description="Your own agent on WhatsApp. Start with: ./kit install, then ./kit pair")
+    p = argparse.ArgumentParser(prog="./kit", description="Wazir, your own assistant on WhatsApp. Start with: ./kit install, then ./kit pair")
     sub = p.add_subparsers(dest="command", metavar="command", required=True)
 
     def add(name, fn, text):
@@ -436,10 +546,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--wait", type=int, default=540, help="seconds to wait for the scan")
     add("doctor", cmd_doctor, "check everything and say how to fix what's wrong").add_argument("--json", action="store_true")
     add("awake", cmd_awake, "keep this Mac awake with the lid shut").add_argument("--off", action="store_true", help="undo it")
+    s = add("gmail", cmd_gmail, "install gmail-mcp for several Gmail accounts, or Gmail without a Claude plan")
+    s.add_argument("--key", metavar="FILE", help="the JSON file Google gave you for your key")
+    s.add_argument("--add", metavar="EMAIL", action="append", default=[], help="sign in to an account (repeat for more)")
     add("connect", cmd_connect, "open the page where you connect Gmail and Calendar").add_argument(
         "--check", action="store_true", help="list what's connected")
     add("about", cmd_about, "show or add to what the agent knows about you").add_argument("note", nargs="*")
-    s = add("brain", cmd_brain, "switch between your Claude plan, OpenRouter and Ollama")
+    s = add("brain", cmd_brain, "switch between your Claude plan, OpenRouter, and a model on this Mac (local)")
     s.add_argument("brain", choices=sorted(brains.BRAINS))
     s.add_argument("--model")
     s.add_argument("--plan", choices=sorted(brains.PLANS))
