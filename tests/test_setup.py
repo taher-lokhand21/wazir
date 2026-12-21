@@ -129,3 +129,42 @@ def test_downloads_try_again_then_say_so_plainly(tmp_path, monkeypatch):
 
 def test_every_brain_has_a_label():
     assert {b.label for b in BRAINS.values()} == {"Claude plan", "OpenRouter", "a model on this Mac (OpenCode + Ollama)"}
+
+
+def test_an_install_from_before_the_rename_is_moved_over(tmp_path, monkeypatch):
+    from agent import setup
+    old, new = tmp_path / ".whatsapp-agent", tmp_path / ".wazir"
+    (old / "bridge" / "store").mkdir(parents=True)
+    (old / "bridge" / "store" / "whatsapp.db").write_text("session")
+    (old / "extra-mcp.json").write_text('{"mcpServers": {"g": {"env": {"GMAIL_MCP_INBOX": "%s/workspace/saved"}}}}' % old)
+    (old / "mcp.json").write_text("{}")
+    agents = tmp_path / "LaunchAgents"
+    agents.mkdir()
+    (agents / "com.whatsapp-agent.router.plist").write_text("x")
+    monkeypatch.setattr(setup, "AGENTS_DIR", agents)
+    calls = []
+
+    class Done:
+        returncode = 1
+
+    notes = setup.migrate_legacy(new, old, launchctl=lambda *a: calls.append(a) or Done())
+    assert (new / "bridge" / "store" / "whatsapp.db").read_text() == "session" and not old.exists()
+    assert str(new) in (new / "extra-mcp.json").read_text() and str(old) not in (new / "extra-mcp.json").read_text()
+    assert not (new / "mcp.json").exists() and not (agents / "com.whatsapp-agent.router.plist").exists()
+    assert any(a[0] == "bootout" and a[1].endswith("com.whatsapp-agent.router") for a in calls)
+    assert len(notes) == 2
+    assert setup.migrate_legacy(new, old, launchctl=lambda *a: Done()) == []      # once only
+
+
+def test_an_existing_wazir_folder_is_never_overwritten(tmp_path, monkeypatch):
+    from agent import setup
+    monkeypatch.setattr(setup, "AGENTS_DIR", tmp_path)
+    old, new = tmp_path / ".whatsapp-agent", tmp_path / ".wazir"
+    old.mkdir(); new.mkdir()
+    (new / "keep").write_text("mine")
+
+    class Done:
+        returncode = 1
+
+    setup.migrate_legacy(new, old, launchctl=lambda *a: Done())
+    assert (new / "keep").read_text() == "mine" and old.exists()

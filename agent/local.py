@@ -192,9 +192,16 @@ def check_edit(paths: list[str], workspace: Path) -> tuple[str, str]:
     if not paths:
         return "deny", NO_DETAILS
     for res in paths:
-        if Path(res).name.lower() in INSTRUCTION_NAMES or SETTINGS_FILE.search(PurePosixPath(res).as_posix()):
-            return "deny", "That file would change how the agent behaves. Tell the owner instead."
-        if not inside(target(res, workspace), workspace):
+        path = target(res, workspace)
+        try:
+            real = path.resolve()
+            linked = path.exists() and path.stat().st_nlink > 1        # a second name for some other file
+        except (OSError, RuntimeError):
+            return "deny", "Only files in the working folder can be changed."
+        for name in (res, str(real)):
+            if Path(name).name.lower() in INSTRUCTION_NAMES or SETTINGS_FILE.search(PurePosixPath(name).as_posix()):
+                return "deny", "That file would change how the agent behaves. Tell the owner instead."
+        if linked or not inside(path, workspace):
             return "deny", "Only files in the working folder can be changed."
     return "ask", "This changes a file."
 

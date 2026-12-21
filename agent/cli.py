@@ -65,6 +65,8 @@ def cmd_install(args) -> int:
         for c in blocked:
             say(f"❌ {c.name}: {c.detail}\n      {c.fix}")
         return 1
+    for note in setup.migrate_legacy(home()) + [f"moved the {k} key" for k in keys.migrate()]:
+        say(f"✅ From before the rename to Wazir: {note}.")
     raw = load_raw()
     fresh = not raw
     provider = args.brain or raw.get("provider", "claude")

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from urllib.parse import urlsplit
 
 OWN_SERVER = "wazir"
@@ -42,9 +43,9 @@ _ASK_SHELL = re.compile(
 # The kit's own controls. Without this the agent could approve its own requests
 # or message people straight through the bridge.
 _OFF_LIMITS = re.compile(r"api-token|whatsapp\.db|agent\.db|messages\.db|claude-settings\.json|extra-mcp"
-                         r"|\.wazir/(config|mcp|state|bridge|kit-skills)"
+                         r"|\.wazir/(config|mcp|state|bridge|kit-skills|opencode)|\.whatsapp-agent\b"
                          r"|/api/(send|react|creategroup|updateparticipants|setgroup)|agent\.(approver|hook|router|cli)"
-                         r"|\./kit\b|wazir-(openrouter|cloudflare)|sqlite3?\b[^|;&]*\bapprovals\b", re.IGNORECASE)
+                         r"|\./kit\b|(wazir|whatsapp-agent)-(openrouter|cloudflare)|sqlite3?\b[^|;&]*\bapprovals\b", re.IGNORECASE)
 # Exact search pages, which may carry a short query. Whole sites won't do: anyone can make a page on google.com.
 SEARCH_PAGES = {("duckduckgo.com", "/"), ("html.duckduckgo.com", "/html/"), ("www.google.com", "/search"),
                 ("www.bing.com", "/search"), ("en.wikipedia.org", "/w/index.php")}
@@ -88,11 +89,26 @@ def lookup_only(tool: str) -> bool:
 NOTES = "about-me.md"          # the owner's notes, read into every conversation
 
 
+def touches_notes(path: str) -> bool:
+    """The notes by name, through a symlink, or through a second hard link to the same file."""
+    if not path:
+        return False
+    p = Path(path).expanduser()
+    names = {p.name.lower()}
+    try:
+        names.add(p.resolve().name.lower())
+        if p.exists() and p.stat().st_nlink > 1:
+            return True
+    except (OSError, RuntimeError):
+        return True                               # can't tell; ask
+    return NOTES in names
+
+
 def check(tool: str, tool_input: dict, bridge_port: int = 0, mode: str = "") -> tuple[str | None, str]:
     """Returns (decision, reason): "allow", "ask", "deny", or None to leave it to Claude Code's own rules."""
     if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
         path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
-        if path.rsplit("/", 1)[-1].lower() == NOTES:
+        if touches_notes(path):
             return "ask", "This changes your notes, which the agent reads at the start of every conversation."
         return None, ""
     if tool == "Bash":

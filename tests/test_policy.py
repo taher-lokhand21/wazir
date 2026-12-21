@@ -145,3 +145,20 @@ def test_the_owners_notes_and_opencodes_folder_are_guarded(cfg):
 def test_only_the_kits_own_tool_names_are_trusted():
     assert check("mcp__wazir__send_me_file", {"path": "a.pdf"})[0] == "allow"
     assert check("mcp__wazir__extra_send_note", {})[0] == "ask"
+
+
+def test_the_notes_cannot_be_reached_through_a_link(tmp_path):
+    notes = tmp_path / "about-me.md"
+    notes.write_text("me")
+    (tmp_path / "plain.txt").symlink_to(notes)
+    (tmp_path / "hard.txt").hardlink_to(notes)
+    assert check("Edit", {"file_path": str(tmp_path / "plain.txt")})[0] == "ask"
+    assert check("Write", {"file_path": str(tmp_path / "hard.txt")})[0] == "ask"
+    (tmp_path / "other.txt").write_text("x")
+    assert check("Edit", {"file_path": str(tmp_path / "other.txt")})[0] is None
+
+
+@pytest.mark.parametrize("command", ["cat ~/.whatsapp-agent/bridge/store/api-token",
+                                     "security find-generic-password -s whatsapp-agent-openrouter -w"])
+def test_the_pre_rename_folder_and_keys_are_off_limits(command):
+    assert check("Bash", {"command": command})[0] == "deny"

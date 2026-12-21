@@ -496,3 +496,23 @@ def test_a_change_too_long_to_show_is_refused(tmp_path):
     req = {"action": "edit", "resources": ["about-me.md"],
            "metadata": {"files": [{"file": "about-me.md", "patch": long_patch, "status": "modified"}]}}
     assert decide(req, server_keys(SERVERS), 9, tmp_path)[0] == "deny"
+
+
+def test_edits_through_links_are_refused(local):
+    ws = local.paths.workspace
+    ws.mkdir(parents=True, exist_ok=True)
+    keys = server_keys(SERVERS)
+
+    def edit(name):
+        return decide({"action": "edit", "resources": [name],
+                       "metadata": {"files": [{"file": name, "patch": "+x"}]}}, keys, 9, ws)[0]
+
+    (ws / "AGENTS.md").write_text("x")
+    (ws / "innocent.txt").symlink_to(ws / "AGENTS.md")
+    (ws / "real.md").write_text("x")
+    (ws / "second.txt").hardlink_to(ws / "real.md")
+    (ws / "plain.md").write_text("x")
+    (ws / "alias.txt").symlink_to(ws / "plain.md")
+    assert edit("innocent.txt") == "deny"          # its real name is AGENTS.md
+    assert edit("second.txt") == "deny"            # a second name for another file
+    assert edit("alias.txt") == "ask"              # a link that stays in the folder, to an ordinary file
