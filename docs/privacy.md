@@ -26,7 +26,7 @@ Remember that your chats include other people's messages. If a conversation shou
 - **You see everything you approve.** Who it goes to comes first, then the text. If a long text has to be cut, the question says so. A request too big to show is refused.
 - **The file you approve is the file that's sent.** The kit sets a copy aside before it asks, so nothing can swap it afterwards.
 - **Forwarded messages aren't orders.** When you pass on something another person wrote, Wazir treats it as reading material.
-- **"Always" is narrow.** It covers one tool and the exact people in that request. It's never offered for deleting, paying, publishing, access or code.
+- **"Always" is narrow.** It covers one tool and the exact people in that request, or the exact file. It's never offered for deleting, paying, publishing, access or code.
 - **You hear about every timer.** The kit itself tells you when a scheduled job is added, so a trick email can't slip one in quietly.
 - **It only obeys your phone.** Orders typed on any other linked device are ignored, and you get a warning.
 - **On [the local model](local.md) there is no shell at all,** and the kit checks every file it reads.
@@ -48,6 +48,8 @@ Remember that your chats include other people's messages. If a conversation shou
 - **A "y" is a "y".** If you approve a bad message, it's sent.
 - **WhatsApp can act on your account** for using an unofficial app.
 
+To stop everything at once: on your phone, WhatsApp > Linked Devices > tap the Mac > Log out.
+
 ## What stays behind if you stop
 
 `./kit uninstall --delete-data` deletes `~/.wazir` and Claude's own record of these conversations. These you remove yourself:
@@ -56,5 +58,3 @@ Remember that your chats include other people's messages. If a conversation shou
 - Apps you connected at [claude.ai](https://claude.ai/customize/connectors).
 - gmail-mcp and its Google sign-in, if you used it. The command prints how.
 - Al-Ishraaq, under **Disconnect** at [alishraaq.com/connect/wazir](https://alishraaq.com/connect/wazir).
-
-To stop everything at once: on your phone, WhatsApp > Linked Devices > tap the Mac > Log out.

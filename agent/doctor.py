@@ -7,6 +7,7 @@ import platform
 import re
 import shutil
 import shlex
+import sqlite3
 import socket
 import subprocess
 import tempfile
@@ -16,6 +17,7 @@ import urllib.request
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 from . import setup
 from . import keys
@@ -200,6 +202,21 @@ def log_problem(text: str) -> tuple[str, str, str] | None:
     return marks[last] if text.rfind(last) >= 0 else None
 
 
+def marks_forwards(cfg: Config) -> bool:
+    """Bridges before v0.1.2 don't say when somebody else wrote a message."""
+    try:
+        conn = sqlite3.connect(f"file:{quote(str(cfg.paths.messages_db))}?mode=ro", uri=True, timeout=5)
+    except sqlite3.Error:
+        return True                                # no messages yet, and other checks cover a missing file
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(messages)")}
+    except sqlite3.Error:
+        return True
+    finally:
+        conn.close()
+    return not cols or "forwarded" in cols
+
+
 def running(cfg: Config) -> list[Check]:
     if not cfg.paths.bridge_bin.exists():
         return [Check("WhatsApp bridge", "bad", "not installed", "./kit install", "agent")]
@@ -211,7 +228,8 @@ def running(cfg: Config) -> list[Check]:
     out = [Check("WhatsApp", "bad", *problem) if problem else Check("WhatsApp", "ok", "linked")]
     code = api_status(cfg)
     if code == 400:
-        out.append(Check("Bridge", "ok", f"answering on port {cfg.bridge_port}"))
+        out.append(Check("Bridge", "ok", f"answering on port {cfg.bridge_port}") if marks_forwards(cfg) else
+                   Check("Bridge", "warn", "an older version, so a message you forward counts as your own words", "./kit install && ./kit restart", "agent"))
     elif code == 401:
         out.append(Check("Bridge", "bad", f"another bridge is using port {cfg.bridge_port}", "./kit install --port 8765 && ./kit restart", "agent"))
     elif code == 503:

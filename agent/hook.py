@@ -8,7 +8,7 @@ import sys
 
 from .approver import FILE_TOOLS
 from .config import load_config
-from .policy import check, places
+from .policy import check, kind, places, words
 from .state import State
 
 
@@ -16,7 +16,7 @@ def respond(event: dict, bridge_port: int, rules: dict | None = None, lane: str 
     tool, given = str(event.get("tool_name", "")), event.get("tool_input") or {}
     mine = state.made() if state and places(given) else frozenset()
     if event.get("hook_event_name") == "PostToolUse":
-        if state and tool.startswith("mcp__") and not places(given, mine):
+        if state and tool.startswith("mcp__") and set(words(tool)) & {"create", "copy", "upload"} and kind(tool, given, mine) == "other":
             state.add_made(new_ids(given, event.get("tool_response")))
         return None
     decision, reason = check(tool, given, bridge_port, str(event.get("permission_mode", "")), rules, lane, mine)
@@ -28,10 +28,36 @@ def respond(event: dict, bridge_port: int, rules: dict | None = None, lane: str 
                                    "permissionDecisionReason": reason}}
 
 
+ID_FIELDS = {"id", "fileid", "documentid", "docid", "spreadsheetid", "presentationid", "folderid"}
+WRAPPERS = {"file", "document", "doc", "spreadsheet", "presentation", "folder", "result", "data", "structuredcontent"}
+
+
 def new_ids(tool_input: dict, response) -> list[str]:
-    """The ids of what a create call just made. An id that was in the request is somebody's idea, not a new file."""
-    asked = json.dumps(tool_input)
-    return sorted({i for i in re.findall(r"[A-Za-z0-9_-]{25,80}", json.dumps(response)) if i not in asked})
+    """The id of what a create call just made, from the field that holds it. Titles and text in the answer can be anybody's words, so
+    they're never searched. An id that was in the request is somebody's idea, not a new file. Two different ids: not sure, so none."""
+    asked, found = json.dumps(tool_input), set()
+
+    def look(value, depth: int = 0) -> None:
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                return
+        if isinstance(value, dict) and isinstance(value.get("content"), list):
+            value = value["content"]
+        if isinstance(value, list) and depth == 0:
+            for block in value:
+                if isinstance(block, dict) and block.get("type") == "text":
+                    look(str(block.get("text", "")), 1)
+        elif isinstance(value, dict) and depth < 4:
+            for key, v in value.items():
+                name = re.sub(r"[^a-z]", "", str(key).lower())
+                if name in ID_FIELDS and isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{25,80}", v):
+                    found.add(v)
+                elif name in WRAPPERS and isinstance(v, dict):
+                    look(v, depth + 1)
+    look(response)
+    return [i for i in found if i not in asked] if len(found) == 1 else []
 
 
 def main() -> int:

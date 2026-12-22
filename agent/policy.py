@@ -16,7 +16,6 @@ agent's own folder or read the kit's secrets, whatever the command looks like.
 """
 from __future__ import annotations
 
-import json
 import re
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -48,6 +47,7 @@ CODE = set("execute exec eval".split())
 DELETE = set("delete trash remove purge wipe clear drop destroy cancel unsubscribe".split())
 SEND = set("send reply forward post share invite respond rsvp comment tweet call message notify submit sms dm broadcast announce".split())
 CROWD = set("""attendee attendees guest guests participant participants invitee invitees campaign campaigns newsletter""".split())
+FETCH = set("fetch request http scrape crawl navigate open extract visit goto load render screenshot preview unfurl".split())
 SEND_FIRST = set("email mail text ping".split())       # a verb only in front: email_customer sends, archive_email doesn't
 # After a lookup verb these are things to read: get_message, list_orders, get_permission.
 NOUNS = set("""message call comment post order book share payment payout transfer refund charge charges withdrawal deposit donation
@@ -97,14 +97,14 @@ _HOST = re.compile(r"[a-z0-9-]{1,40}(\.[a-z0-9-]{1,40})+")
 def plain_address(url: str) -> bool:
     """Short, ordinary, and with nothing tucked into it. A trickster's page could still read a few words from the
     path, so this narrows the leak without closing it; docs/privacy.md says so."""
-    if len(url) > 200 or not re.fullmatch(r"https?://[!-\[\]-~]+", url):       # printable ASCII, no spaces or backslashes
-        return False
+    if len(url) > 200 or not re.fullmatch(r"https://[!-\[\]-~]+", url):        # printable ASCII, no spaces or backslashes
+        return False                               # https only: a name can point at a router at home, but it can't show the right certificate
     try:
         u = urlsplit(url)
         host, port = u.hostname or "", u.port
     except ValueError:
         return False
-    if re.fullmatch(r"[\d.]+|.*\.(local|lan|home|internal|localhost|arpa)", host):
+    if re.search(r"(^|\.)(\d+|0x[0-9a-f]*|local|lan|home|internal|localhost|arpa)$", host):
         return False                               # a router or another machine at home, where opening a page can press a button
     if not _HOST.fullmatch(host) or len(host) > 60 or "@" in u.netloc or port not in (None, 80, 443) or u.fragment:
         return False
@@ -133,8 +133,31 @@ def joined(w: list[str]) -> bool:
     return bool({"and", "then", "or"} & set(w))
 
 
-_SQL_CHANGE = re.compile(r"\b(insert\s+into|replace\s+into|merge\s+into|update\s+\S+\s+set|delete\s+from|truncate|(drop|alter|create)\s+"
-                         r"(table|view|index|database|schema|role|user|function|trigger)|grant\s+\w+)\b", re.IGNORECASE)
+_SQL_CHANGE = re.compile(r"\b(insert\s+(\w+\s+)?into|replace\s+into|merge\s+into|update\s+\S+\s+(\w+\s+)?set|delete\s+from|truncate|(drop|alter|create)\s+"
+                         r"((or|replace|temp|temporary|unique|materialized|external|virtual|recursive|unlogged|force|foreign)\s+){0,3}(table|view|index|database|schema|role|user|function|trigger|policy)|grant\s+\w+|call\s+[\w.]+\s*\(|"
+                         r"(pg|lo|xp)_\w+\s*\(|dblink\w*\s*\(|setval\s*\()", re.IGNORECASE)
+_SQL_READ = {"select", "with", "show", "explain", "describe", "desc", "values"}
+_SQL_VERB = _SQL_READ | set("""insert update delete replace merge upsert truncate drop alter create grant revoke call exec execute do copy vacuum
+attach detach pragma set begin start commit rollback load import export unload refresh reindex analyze use lock rename comment optimize declare""".split())
+DATABASE = {"sql", "database", "databases", "db", "warehouse", "bigquery", "postgres", "sqlite", "mysql"}
+
+
+def changes_data(tool: str, tool_input: dict) -> bool:
+    """A "query" is whatever its text says. Anything that isn't one plain read counts as a change."""
+    have = set(words(tool))
+    for key, value in entries(tool_input):
+        strict = bool(have & DATABASE) or key in ("sql", "statement", "statements")
+        if not strict and "query" not in have:
+            continue
+        for v in scalars(value):
+            bare = re.sub(r"/\*.*?\*/", " ", v, flags=re.DOTALL)
+            if "/*!" in v or any(_SQL_CHANGE.search(t) for t in (v, bare, re.sub(r"(--|#)[^\n]*", " ", bare))):
+                return True
+            first = re.match(r"[\s;(]*(?:(?:/\*.*?\*/|--[^\n]*\n)[\s;(]*)*([a-z]+)", v, re.IGNORECASE | re.DOTALL)
+            odd = re.search(r"--|/\*|;\s*\S", v)              # a comment or a second statement can hide the part that matters
+            if first and first[1].lower() in _SQL_VERB and (odd or strict and (first[1].lower() not in _SQL_READ or re.search(r"\binto\b", v, re.IGNORECASE))):
+                return True
+    return False
 
 
 def lookup_only(tool: str, tool_input: dict | None = None) -> bool:
@@ -142,8 +165,8 @@ def lookup_only(tool: str, tool_input: dict | None = None) -> bool:
     w = verbs(tool)
     if not w or w[0] not in READ or (w[0] == "check" and w[1:2] and w[1] in ("in", "out")):
         return False
-    if set(words(tool)) & {"query", "sql", "database", "db", "warehouse"} and _SQL_CHANGE.search(json.dumps(tool_input or {})):
-        return False                               # "query_database" is whatever the query says
+    if changes_data(tool, tool_input or {}):
+        return False
     rest = words(tool)
     rest.remove(w[0])
     if joined(rest):                               # get_and_share does two things, so its nouns are verbs
@@ -190,7 +213,7 @@ def kind(tool: str, tool_input: dict | None = None, mine: frozenset[str] = froze
     given = tool_input or {}
     have = set(words(tool))                        # the whole name: a server called "pay" doesn't hide pay_invoice
     if lookup_only(tool, given):
-        return "sends" if have & {"fetch", "browse", "download", "resolve"} and carries(given) else "lookups"
+        return "sends" if carries(given) else "lookups"
     first = words(tool) if joined(words(tool)) else verbs(tool)[:1]
     if have & MONEY or {"send", "money"} <= have or {"request", "money"} <= have or {"check", "out"} <= have or {"shipping", "label"} <= have:
         return "money"
@@ -198,7 +221,7 @@ def kind(tool: str, tool_input: dict | None = None, mine: frozenset[str] = froze
         return "access"
     if have & PUBLIC or in_public(given):
         return "public"
-    if have & CODE or ("run" in have and have & {"script", "command", "code", "shell", "sql"}) or have & {"query", "sql"}:
+    if have & CODE or ("run" in have and have & {"script", "command", "code", "shell", "sql"}) or have & {"query", "sql"} or changes_data(tool, given):
         return "code"
     if have & {"label", "labels", "unlabel"} and ("delete" in have or any(v.upper() in ("TRASH", "SPAM") for _, x in entries(given) for v in scalars(x))):
         return "deletes"
@@ -218,7 +241,7 @@ def kind(tool: str, tool_input: dict | None = None, mine: frozenset[str] = froze
     if have & {"event", "events", "meeting"} and have & {"update", "move", "edit", "change", "patch", "modify", "reschedule"} \
             and not have & {"note", "notes"} and not quiet(given):
         return "sends"                             # it may have guests already, and the call doesn't say
-    if places(given, mine) or carries(given) and have & {"fetch", "request", "http", "scrape", "crawl", "navigate", "open"}:
+    if places(given, mine) or carries(given) and have & FETCH:
         return "sends"
     return "other"
 
@@ -226,7 +249,13 @@ def kind(tool: str, tool_input: dict | None = None, mine: frozenset[str] = froze
 def carries(tool_input: dict) -> bool:
     """A web request with room for the owner's information: a long or odd address, or something posted to it."""
     found = list(entries(tool_input))
-    urls = [v for k, x in found if re.sub(r"[^a-z]", "", k) in ("url", "urls", "uri", "href", "link") for v in scalars(x) if "://" in v]
+    urls = []
+    for k, x in found:
+        for v in scalars(x):
+            if "://" in v and k not in TEXT_FIELDS and k not in ("query", "q"):
+                urls.append(v)
+            elif re.search(r"url|uri|href|link|site|domain|host", k) and re.search(r"[./]", v):          # the tool adds the https:// itself
+                urls.append("https://" + v.lstrip("/"))
     posts = any(v and k in ("body", "data", "json", "form", "headers", "payload", "params") for k, v in found) or any(
         k == "method" and str(v).upper() not in ("GET", "HEAD") for k, v in found)
     return bool(urls) and (posts or not all(plain_address(u) for u in urls))

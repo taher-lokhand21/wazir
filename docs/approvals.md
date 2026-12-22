@@ -68,6 +68,8 @@ They're saved in `~/.wazir/config.json` under `approvals`. A rule with a typo is
 ## What no rule changes
 
 - Sharing with "anyone who has the link" is refused.
+- A database "query" counts as a lookup only when it's one plain read. Anything else counts as `code`.
+- Opening a web address through a connected app asks when the address is long, has extra data in it, isn't `https`, or points inside your home network.
 - It can't reach its own settings, approvals or the WhatsApp connection.
 - Terminal commands that send things out or change the Mac ask you. The rest run in a sandbox.
 - Changing your notes (`about-me.md`) asks, because it reads them at the start of every conversation.

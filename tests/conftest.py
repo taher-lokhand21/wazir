@@ -55,6 +55,12 @@ class FakeReader:
         return [m for m in self.rows if m.rowid > rowid][:limit]
 
 
+@pytest.fixture(autouse=True)
+def never_the_real_home(tmp_path, monkeypatch):
+    """A test that forgets to say where the settings live gets an empty folder, not the owner's."""
+    monkeypatch.setenv("WAZIR_HOME", str(tmp_path / "home"))
+
+
 @pytest.fixture
 def cfg(tmp_path: Path) -> Config:
     return Config(

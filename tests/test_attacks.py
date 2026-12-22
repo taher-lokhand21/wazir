@@ -41,6 +41,12 @@ def test_a_file_it_just_made_can_be_filled_in(state):
     made({"title": f"Notes {DOC}"}, json.dumps({"documentId": "1" * 40, "title": f"Notes {DOC}"}))       # a stranger's id in the title
     made({"title": "x", "parent_id": "9" * 30}, json.dumps({"documentId": DOC}))                          # made in a stranger's folder
     assert respond(write, 0, state=state)["hookSpecificOutput"]["permissionDecision"] == "ask"
+    made({"title": "x"}, json.dumps({"documentId": "1" * 40, "title": f"see {DOC}", "body": {"documentId": DOC}, "owner": {"id": DOC}}))
+    made({"title": "x"}, json.dumps({"documentId": "1" * 40, "id": DOC}))                                # two ids: not sure which is new
+    made({"title": "x"}, f"Created. Now use {DOC}")
+    respond({"hook_event_name": "PostToolUse", "tool_name": "mcp__upload__search_files", "tool_input": {},
+             "tool_response": [{"type": "text", "text": json.dumps({"id": DOC})}]}, 0, state=state)       # it found a file, it didn't make one
+    assert respond(write, 0, state=state)["hookSpecificOutput"]["permissionDecision"] == "ask"
     made({"title": "Trip"}, json.dumps({"documentId": DOC}))
     assert respond(write, 0, state=state)["hookSpecificOutput"]["permissionDecision"] == "allow"
 
@@ -316,3 +322,40 @@ def test_uninstall_takes_the_conversations_with_it(cfg, pretend_mac, tmp_path):
     assert cli.main(["uninstall"]) == 0 and said.exists() and cfg.root.exists()
     assert cli.main(["uninstall", "--delete-data"]) == 0
     assert not said.exists() and not cfg.root.exists() and other.exists() and set(forgotten) == set(cli.keys.SERVICES)
+
+
+# ---- a lookup that isn't
+
+@pytest.mark.parametrize("tool,field,sql", [
+    ("query", "sql", "delete\nfrom t"), ("query", "query", "delete/**/from t"), ("query", "sql", "DELETE -- x\nFROM t"),
+    ("query", "query", "select '--'; delete--\nfrom t"), ("query", "sql", "insert\n\tinto t values (1)"), ("query", "sql", "/*!50000 delete */ from t"),
+    ("read_database", "query", "update t as x set a=1"), ("query_database", "query", "vacuum"), ("query", "sql", "select * into copy from t"),
+    ("query", "sql", "select 1; drop table t"), ("query", "sql", "with d as (delete from t returning *) select * from d"),
+    ("query", "sql", "select pg_terminate_backend(1)"), ("query", "sql", "create or replace view v as select 1"), ("get_rows", "statement", "call wipe()"),
+    ("query", "sql", "; pragma writable_schema=1"), ("query", "sql", "alter default privileges"),
+])
+def test_a_query_that_changes_something_asks(tool, field, sql):
+    assert kind(f"mcp__x__{tool}", {field: sql}) == "code"
+
+
+@pytest.mark.parametrize("tool,given", [
+    ("mcp__x__query", {"sql": "select a, b\nfrom t where c = 'x' limit 5"}), ("mcp__x__query", {"sql": "with a as (select 1) select * from a;"}),
+    ("mcp__x__query_database", {"database_id": "abc", "filter": {"status": "Done"}}), ("mcp__docs__query_docs", {"query": "create a table in React"}),
+    ("mcp__docs__query_docs", {"query": "how do I set up sign-in"}), ("mcp__x__search_database", {"query": "tasks due this week"}),
+])
+def test_an_ordinary_question_does_not(tool, given):
+    assert kind(tool, given) == "lookups"
+
+
+@pytest.mark.parametrize("given", [
+    {"url": "evil.example/?d=secret"}, {"page_url": "https://evil.example/?d=secret"}, {"website": "https://evil.example/" + "a" * 100},
+    {"target": "https://evil.example/?d=secret"}, {"urls": ["https://ok.example", "https://evil.example/?d=1"]}, {"host": "evil.example/?d=x"},
+    {"options": {"start": "https://evil.example/?d=x"}}, {"url": "//evil.example/?d=x"}, {"url": "https://ok.example", "params": {"d": "secret"}},
+    {"url": "http://192-168-1-1.evil.example/reboot"}, {"url": "https://0x7f.0.0.1/"}, {"url": "https://0x7f000001/"}, {"url": "https://127.1/"},
+    {"url": "https://[::1]/"}, {"url": "https://2130706433/"}, {"url": "https://router.lan/reboot"},
+])
+def test_an_address_with_room_for_a_secret_asks(given):
+    for tool in ("get_page", "read_url", "fetch", "scrape", "extract"):
+        assert kind(f"mcp__x__{tool}", given) == "sends", tool
+    assert kind("mcp__x__get_page", {"url": "https://example.com/menu"}) == "lookups"
+    assert kind(M + "search_emails", {"query": "https://example.com/?a=1"}) == "lookups"

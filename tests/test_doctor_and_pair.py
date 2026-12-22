@@ -86,3 +86,23 @@ def test_gmail_mcp_folders_live_in_the_work_folder(cfg):
     saved = json.loads((cfg.root / "extra-mcp.json").read_text())["mcpServers"]["gmail-mcp"]
     assert saved["env"]["GMAIL_MCP_OUTBOX"] == str(cfg.paths.workspace / "to-send") and saved["command"] == "/x/gmail-mcp"
     assert oct((cfg.root / "extra-mcp.json").stat().st_mode)[-3:] == "600"
+
+
+def test_doctor_reads_the_bridge(cfg, monkeypatch):
+    from agent import doctor
+    cfg.paths.bridge_bin.parent.mkdir(parents=True, exist_ok=True)
+    cfg.paths.bridge_bin.write_text("")
+    session(cfg.paths.session_db, ("10000000000:12@s.whatsapp.net", "000000000000000:12@lid", "Sam"))
+
+    def bridge(code):
+        monkeypatch.setattr(doctor, "api_status", lambda _c: code)
+        return next(c for c in doctor.running(cfg) if c.name == "Bridge")
+    assert bridge(400).status == "ok"                                       # nothing stored yet
+    assert bridge(503).status == "bad" and "not connected to WhatsApp yet" in bridge(503).detail
+    assert "another bridge" in bridge(401).detail and bridge(0).detail == "not answering"
+    db = sqlite3.connect(cfg.paths.messages_db)
+    db.execute("CREATE TABLE messages (id TEXT)")
+    assert bridge(400).status == "warn" and "forward" in bridge(400).detail
+    db.execute("ALTER TABLE messages ADD COLUMN forwarded INTEGER")
+    assert bridge(400).status == "ok"
+    db.close()
