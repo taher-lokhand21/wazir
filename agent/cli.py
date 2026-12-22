@@ -148,9 +148,11 @@ def prepare_local(raw: dict, model: str | None, refresh: bool) -> None:
         opencode = local.find_program("opencode") or opencode
     if local.opencode_version(opencode) < local.MIN_OPENCODE:
         sys.exit(f"❌ OpenCode at {opencode} is older than {'.'.join(map(str, local.MIN_OPENCODE))}. Run: opencode upgrade")
-    picked, context = local.pick_model(memory())
+    picked, context, reasoning = local.pick_model(memory())
     if refresh or "ollama_context" not in raw:
-        raw.update(model=model or picked, ollama_context=context, effort="medium", quick_lane=False,
+        chosen = model or picked
+        raw.update(model=chosen, ollama_context=context, effort="medium", quick_lane=False,
+                   local_reasoning=reasoning if chosen == picked else "",
                    rotate_ctx_tokens=context // 2, rotate_hard_tokens=context * 3 // 4)
     raw.update(ollama_bin=ollama, opencode_bin=opencode)
     for key, first in (("ollama_port", 11435), ("opencode_port", 4791)):

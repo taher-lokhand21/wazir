@@ -54,6 +54,7 @@ GMAIL_HIDE = ("drive_*", "sheets_*", "docs_*", "slides_*", "workspace_*", "view_
 INSTRUCTION_NAMES = {"agents.md", "claude.md", "context.md"}
 SETTINGS_FILE = re.compile(r"(^|/)(opencode\.jsonc?|\.opencode)(/|$)", re.IGNORECASE)
 STEPS = 16                      # tool rounds per message before OpenCode makes the model answer
+TOOL_OUTPUT_BYTES = 16_000      # about 4,000 tokens per tool result
 NO_DETAILS = "OpenCode didn't say what this tool would do, so the kit refused it."
 
 
@@ -97,6 +98,11 @@ def opencode_config(cfg: Config, servers: dict, prompt: str) -> dict:
     rules += [{"action": a, "resource": "*", "effect": "deny"} for a in HIDDEN]
     rules += [{"action": a, "resource": "*", "effect": "ask"} for a in ASKED]
     rules += [{"action": f"{policy.OWN_SERVER}_approve", "resource": "*", "effect": "deny"}]
+    model = {"name": cfg.model, "limit": {"context": cfg.ollama_context, "output": 8192}}
+    if cfg.local_reasoning:
+        # Sent with each request; Ollama reads it, and "none" turns thinking off. (OpenCode drops this field
+        # when it's set on the agent instead: checked against 2.6.6.)
+        model["body"] = {"reasoning_effort": cfg.local_reasoning}
     for key, name in server_keys(servers).items():
         if name.startswith("gmail"):
             rules += [{"action": f"{key}_{t}", "resource": "*", "effect": "deny"} for t in GMAIL_HIDE]
@@ -107,7 +113,7 @@ def opencode_config(cfg: Config, servers: dict, prompt: str) -> dict:
             "name": "Ollama", "package": "@ai-sdk/openai-compatible",
             "settings": {"baseURL": f"{cfg.ollama_url}/v1", "timeout": 900_000},
             # The real room, so OpenCode compacts the conversation before Ollama would cut it off.
-            "models": {cfg.model: {"name": cfg.model, "limit": {"context": cfg.ollama_context, "output": 8192}}},
+            "models": {cfg.model: model},
         }},
         "mcp": {"servers": mcp},
         "agents": {
@@ -119,6 +125,9 @@ def opencode_config(cfg: Config, servers: dict, prompt: str) -> dict:
         "default_agent": "wazir",
         "permissions": rules,
         # OpenCode's own tools (sessions, worktrees, model lists) come from this plugin. Wazir needs none of them.
+        # A long email search can be 100 KB. A small model re-reads all of it at every step, which is where most
+        # of its time went in our test. Bigger results are cut, and OpenCode tells the model so.
+        "tool_output": {"max_bytes": TOOL_OUTPUT_BYTES},
         "share": "disabled",
         "update": "disable",
         "snapshots": False,
@@ -617,17 +626,19 @@ def warm_ollama(cfg: Config, opener=urllib.request.urlopen) -> None:
 # ---- setting it up
 
 GB = 1024 ** 3
-# (least memory, model, context). Qwen at every size: it follows tool instructions well for its size. The 35b ones
-# only wake about 3b of themselves per word, so they answer much faster than their download suggests.
-MODELS = ((48 * GB, "qwen4:35b-a3b", 65536), (32 * GB, "qwen3.6:35b", 65536), (16 * GB, "qwen3.5:9b", 32768),
-          (0, "qwen3.5:4b", 32768))
+# (least memory, model, context, thinking). From our test of 12 models on real requests (docs/local.md): below 32 GB
+# nothing beat qwen3.5:4b, and qwen3.5:9b scored lower. Its thinking stays on: off was about a third faster on an
+# 8 GB Air and less reliable. qwen3.6:35b wakes only about 3b of itself per word, so it is quick for its size, and it
+# was the first model that got most requests right.
+MODELS = ((32 * GB, "qwen3.6:35b", 65536, ""), (0, "qwen3.5:4b", 32768, ""))
 MIN_OPENCODE = (2, 4)
 
 
-def pick_model(memory: int) -> tuple[str, int]:
-    for least, model, context in MODELS:
+def pick_model(memory: int) -> tuple[str, int, str]:
+    """(model, context, reasoning effort) for a Mac with this much memory. An empty effort leaves the model's own."""
+    for least, model, context, effort in MODELS:
         if memory >= least:
-            return model, context
+            return model, context, effort
     return MODELS[-1][1:]
 
 

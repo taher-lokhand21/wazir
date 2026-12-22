@@ -158,6 +158,7 @@ def test_settings_hide_the_shell_and_route_every_tool_through_the_kit(local):
     assert effect("whatsapp_send_message") == "ask" and effect("gmail-mcp_search_emails") == "ask"
     assert effect("wazir_approve") == "deny" and effect("gmail-mcp_drive_search") == "deny"
     assert conf["share"] == "disabled" and conf["default_agent"] == "wazir"
+    assert conf["tool_output"] == {"max_bytes": 16_000}
     assert conf["agents"]["title"] == {"disabled": True}
     assert conf["providers"]["ollama"]["settings"]["baseURL"] == "http://127.0.0.1:9/v1"
     assert conf["providers"]["ollama"]["models"]["qwen3.5:4b"]["limit"]["context"] == local.ollama_context
@@ -471,10 +472,16 @@ def test_thinking_tags_and_markdown_are_cleaned_off_replies():
 
 def test_the_model_fits_the_memory():
     gb = 1024 ** 3
-    assert pick_model(8 * gb) == ("qwen3.5:4b", 32768)
-    assert pick_model(16 * gb)[0] == "qwen3.5:9b"
-    assert pick_model(36 * gb)[0] == "qwen3.6:35b"
-    assert pick_model(64 * gb)[0] == "qwen4:35b-a3b"
+    assert pick_model(8 * gb) == ("qwen3.5:4b", 32768, "")
+    assert pick_model(16 * gb) == ("qwen3.5:4b", 32768, "")
+    assert pick_model(36 * gb) == ("qwen3.6:35b", 65536, "")
+    assert pick_model(128 * gb)[0] == "qwen3.6:35b"
+
+
+def test_thinking_off_reaches_the_model_request(local):
+    conf = opencode_config(replace(local, local_reasoning="none"), SERVERS, "PROMPT")
+    assert conf["providers"]["ollama"]["models"]["qwen3.5:4b"]["body"] == {"reasoning_effort": "none"}
+    assert "body" not in opencode_config(local, SERVERS, "PROMPT")["providers"]["ollama"]["models"]["qwen3.5:4b"]
 
 
 def test_a_photo_is_copied_under_the_message_id(local, state, reader, sender, tmp_path):

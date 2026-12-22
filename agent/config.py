@@ -85,6 +85,7 @@ class Config:
     ollama_bin: str = "ollama"
     ollama_port: int = 11435
     ollama_context: int = 32768
+    local_reasoning: str = ""             # "none" turns the local model's thinking off; empty keeps its own setting
 
     @property
     def paths(self) -> Paths:

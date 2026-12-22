@@ -13,24 +13,22 @@ Wazir can run on a model that lives on your Mac. [Ollama](https://ollama.com) ru
 That one command:
 
 1. Installs Ollama and OpenCode with [Homebrew](https://brew.sh), if they're missing. Without Homebrew it tells you where to get them.
-2. Picks the biggest model that fits your Mac's memory ([table below](#which-model-fits)) and downloads it. That's 3 to 37 GB, so give it time.
+2. Picks the model that did best in our tests for your Mac's memory ([table below](#which-model-fits)) and downloads it: 4 GB, or 23 GB on a big Mac. Give it time.
 3. Starts its own copy of Ollama in the background, with enough room for the agent's instructions. The Ollama app's default room, about 4,000 tokens, is too small, so the kit doesn't share it. Models you've already downloaded are reused.
 4. Restarts Wazir on the new model.
 
-To pick a model yourself: `./kit brain local --model qwen3.5:9b`. To go back: `./kit brain claude`.
+To pick a model yourself: `./kit brain local --model NAME`, with any name from [Ollama's library](https://ollama.com/search?c=tools). To go back: `./kit brain claude`.
 
 ## Which model fits
 
-| Your Mac's memory | Model the kit picks | Download | Notes |
+| Your Mac's memory | Model the kit picks | Download | In our test |
 |---|---|---|---|
-| 8 GB | `qwen3.5:4b` | 3.3 GB | Works, slowly. Close other apps. This is the one we tested |
-| 16 to 31 GB | `qwen3.5:9b` | 6.6 GB | The next size up. We haven't tested it with Wazir |
-| 32 to 47 GB | `qwen3.6:35b` | 23 GB | Only wakes about 3B of itself per word, so it's quicker than its size |
-| 48 GB or more | `qwen4:35b-a3b` | 37 GB | The newest Qwen, from December 2026 |
+| 8 to 31 GB | `qwen3.5:4b` | 4 GB | About half right, at 2½ minutes a request on an 8 GB M1 |
+| 32 GB or more | `qwen3.6:35b` | 23 GB | Most requests right, at under a minute. It only wakes about 3B of itself per word, so it's quicker than its size |
 
 Memory has to hold macOS, the model, and the conversation. A model that doesn't fit makes the Mac swap to disk, and everything crawls.
 
-`gpt-oss:20b` (14 GB) is also a reasonable choice from 24 GB. In our early tests it once said it had sent a message after being told no, so we default to Qwen.
+We tried a dozen models small enough for 8 GB ([below](#what-we-tried-on-an-8-gb-mac)) and nothing beat `qwen3.5:4b`. The 9B Qwen did worse on our requests than the 4B, so the kit doesn't pick it for 16 GB Macs. `qwen4:35b-a3b` (37 GB) is newer than the 35B the kit picks; we haven't tested it.
 
 Intel Macs run models on the processor only. Too slow to be useful.
 
@@ -44,7 +42,7 @@ Intel Macs run models on the processor only. Too slow to be useful.
 | Shell commands | Yes, in a sandbox | None. OpenCode has no sandbox, so the kit hides the shell |
 | Approvals on WhatsApp | Yes | Yes, the same rules from [policy.py](../agent/policy.py) |
 | Quick lane for simple questions | Yes, from 12 GB | No |
-| Typical answer | 16 seconds in our test | Over 4 minutes on an 8 GB M1, and often none |
+| Typical answer | 16 seconds in our test | About 2½ minutes on an 8 GB M1 |
 
 Every tool request goes through the kit. OpenCode is set to ask about everything, and the kit answers each request with the same rules the Claude version uses: lookups go ahead, sends wait for your "y", the kit's own controls are refused. OpenCode is never told "always"; the kit keeps that list. File reads are checked too. A read that leads outside the agent's folder, through a shortcut (symlink) or otherwise, is refused. So is a read beside a file named AGENTS.md, because OpenCode would take that file as instructions.
 
@@ -77,7 +75,33 @@ What went wrong for the small model:
 
 Both setups missed one WhatsApp question the same way: the person's newest messages were in a second chat under WhatsApp's newer "@lid" IDs. The instructions now tell both to look there.
 
-This was the smallest model on the smallest Mac, and the Air was also running its owner's everyday agent, with 3 to 5 GB swapped to disk. An earlier run on the same Mac, lost before grading, took about 2 minutes a request. We haven't measured the bigger models in the table above. If you try one, the numbers would make a good [issue](https://github.com/taher-lokhand21/wazir/issues).
+This was the smallest model on the smallest Mac, and the Air was also running its owner's everyday agent, with 3 to 5 GB swapped to disk.
+
+### What we tried on an 8 GB Mac
+
+We then screened twelve setups on 8 of the same requests: lookups in email and WhatsApp, an inbox summary, a "when is my next flight", two sends, and a short letter. Claude Opus scored 16 of 16 on these. The same grader scored the rest against Opus's checked answers. Quality doesn't depend on the computer, so most were screened on a fast Mac and the finalists timed on the Air.
+
+| Setup | Score | Median time on the 8 GB Air |
+|---|---|---|
+| `qwen3.6:35b` (needs 32 GB) | 13 of 16 | (doesn't fit) |
+| `qwen3.5:4b`, results capped at 16 KB | 8 to 9 | 2 min 35 s |
+| `qwen3.5:4b`, capped, thinking off | 3 to 8 | 1 min 38 s |
+| `gemma4:e2b-it-qat` | 5 to 8 | 1 min 11 s |
+| `lfm3` | 7 | |
+| `ministral-3:3b` | 6 | |
+| `qwen3.5:9b` (needs 16 GB) | 5 | |
+| `bonsai-2` | 5 | |
+| `qwen3.5:4b` as first tested, no cap | 3 | 3 min 23 s |
+| `granite4:3b-h`, `granite4:7b-a1b-h`, `qwen3:4b-instruct` | 0 to 1 | |
+
+Ranges are two runs of the same setup; small models vary that much from run to run.
+
+- **The cap made the biggest difference.** One email search can return 100 KB, and a small model re-reads everything at every step. Wazir now cuts each tool result at 16 KB and tells the model it did.
+- **Thinking off is faster and less reliable.** The kit leaves it on. To trade answers for speed, add `"local_reasoning": "none"` to `~/.wazir/config.json` and run `./kit restart`.
+- **The fast models give up early.** Granite and Gemma answer in seconds on a fast Mac, after one search in one inbox, and then say nothing was found.
+- **Writing and replying were the weak spot.** No small model wrote a usable letter, and none got the email reply fully right. They searched for the person instead of writing, or stopped before drafting.
+
+On an 8 GB Mac, a Claude plan or OpenRouter is the way to get a capable assistant. Running fully local starts making sense at 32 GB.
 
 ## Making it faster
 
