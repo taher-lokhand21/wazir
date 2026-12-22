@@ -398,6 +398,8 @@ def test_an_address_with_room_for_a_secret_asks(given):
                   {"target": "\x00evil.com/?d=x"}, {"target": "evil.co\ufe0fm/?d=x"}, {"target": "\U0001f600.example/?d=x"}, {"target": "e\u0301vil.example/?d=x"},
                   {"target": "%68ttps:evil.example/?d=x"}, {"target": "evil.example%2f?d=x"},
                   {"target": "my%20secret@evil.example/?d=x"}, {"target": "a%20b:c@evil.example"}, {"target": "evil.example%20/?d=x"}, {"target": "%0aevil.example/?d=x"},
+                  {"target": "evil%\n2ecom/?d=x"}, {"target": "evil%2\tecom/?d=x"}, {"target": "evil%\u200b2ecom/?d=x"}, {"target": "%20//evil.example/?d=x"},
+                  {"target": "%200x08080808/?d=x"}, {"target": "%0arouter/reboot?now=1"}, {"target": "%2520//evil.example/?d=x"}, {"target": "evil%2%35%32ecom/?d=x"},
                   {"target": "192.168.1.1:8080"}, {"target": "127.0.0.1:"}, {"target": "0x08080808?d=" + "a" * 300}, {"target": "x@0x08080808?d=" + "a" * 300},
                   {"target": "0x" + "8" * 300}, {"target": "a" * 300 + "%2eevil.example"}):
         assert kind("mcp__x__fetch", given) == "sends"                       # a web tool may take the address in any field

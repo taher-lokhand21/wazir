@@ -227,7 +227,7 @@ def entries(value):
 def scalars(value) -> list[str]:
     if isinstance(value, (list, tuple)):           # lists inside lists too
         return [s for v in value for s in ([] if isinstance(v, dict) else scalars(v))]
-    return [str(v).strip() for v in (value if isinstance(value, (list, tuple)) else [value]) if isinstance(v, (str, int, float)) or v is None]
+    return [str(value).strip()] if value is None or isinstance(value, (str, int, float)) else []
 
 
 def in_public(tool_input: dict) -> bool:
@@ -295,18 +295,21 @@ _APP_LINK = re.compile(r"(?!https?:|ftp:|wss?:|data:|file:|javascript:)[a-z]+:[a
 _UNSEEN = re.compile("[\u034f\u180b-\u180f\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 
 
-def readings(text: str) -> list[str]:
-    """The text as it stands, then with its percent codes undone, up to three deep. Each one has full-width letters, other alphabets'
-    dots and invisible characters turned into what a browser would see. A space that was a percent code isn't a gap between words."""
-    out = []
-    for _ in range(4):
-        seen = unicodedata.normalize("NFKC", _UNSEEN.sub("", text)).replace("\u3002", ".")
-        out.append("".join(c for c in seen if unicodedata.category(c) not in ("Cf", "Cc")).strip())
-        decoded = re.sub(r"%[0-9a-f]{2}(%[0-9a-f]{2})*", lambda m: re.sub(r"\s", "_", unquote(m[0])), text, flags=re.I)
-        if decoded == text:
-            break
-        text = decoded
-    return out
+def readings(text: str) -> set[str]:
+    """Every way a browser or a tool might read this: as it stands or with line breaks dropped, and with its percent codes undone up to
+    three deep. A space that was a percent code isn't a gap between words, so it's tried as a mark and as nothing at all."""
+    def seen(t: str) -> str:                       # full-width letters, other alphabets' dots and invisible characters
+        t = unicodedata.normalize("NFKC", _UNSEEN.sub("", t)).replace("\u3002", ".")
+        return "".join(c for c in t if unicodedata.category(c) not in ("Cf", "Cc") or c in "\t\r\n").strip()
+
+    def undo(t: str, space: str) -> str:
+        return re.sub(r"%[0-9a-f]{2}(%[0-9a-f]{2})*", lambda m: re.sub(r"[\s\x00-\x20]", space, unquote(m[0])), t, flags=re.I)
+    first = seen(text)
+    found = new = {first, re.sub(r"[\t\r\n]", "", first)}
+    for _ in range(3):
+        new = {seen(undo(t, space)) for t in new for space in ("_", "")} - found
+        found = found | new
+    return found
 
 
 def looks_like_an_address(value: str) -> bool:
