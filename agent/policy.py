@@ -17,6 +17,7 @@ agent's own folder or read the kit's secrets, whatever the command looks like.
 from __future__ import annotations
 
 import re
+import unicodedata
 from fnmatch import fnmatchcase
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -161,7 +162,10 @@ def one_plain_read(text: str) -> bool:
     column list after WITH, and functions it hasn't heard of may all be fine, and they ask."""
     if re.search(r"--|/\*|[#\\$\[\]{}]|[^\x09\x0a\x0d\x20-\x7e]", re.sub(r"'[\w\s.,:%+-]*'", "''", text)):
         return False
-    text = re.sub(r"'[^']*'|\"[^\"]*\"|`[^`]*`", " quoted ", text)
+    runs = list(re.finditer(r"'[^']*'|\"[^\"]*\"|`[^`]*`", text))
+    if any(re.search(r"[\w'\"`]", text[max(m.start() - 1, 0):m.start()] + text[m.end():m.end() + 1]) for m in runs):
+        return False                               # \'\'\' and r'' mean different things to different databases
+    text = re.sub(r"\s*\.\s*", ".", re.sub(r"'[^']*'|\"[^\"]*\"|`[^`]*`", " quoted ", text))
     first = re.match(r"[\s(]*([a-z]+)\b", text, re.I)
     if not first or first[1].lower() not in _SQL_READ or re.search(r"['\"`]|;\s*\S", text) or _SQL_WRITE.search(text):
         return False
@@ -172,11 +176,13 @@ def changes_data(tool: str, tool_input: dict) -> bool:
     """A "query" is whatever its text says. For a database, anything but one plain read counts as a change."""
     name, server = words(tool), set(words(tool.split("__")[1])) if tool.count("__") >= 2 else set()
     for key, value in entries(tool_input):
-        is_sql = key in ("sql", "statement", "statements")
+        field = re.sub(r"[^a-z]", "", key).replace("description", "")
+        about = re.search(r"(ids?|name|type|limit|timeout|language)$", field)                 # query_id says which, not what
+        is_sql = bool(re.search(r"sql|statement", field)) and not about
         database = bool((set(name) | server) & DATABASE) or name == ["query"] or is_sql
         if not database and "query" not in name:
             continue
-        strict = is_sql or database and name[0] != "search" and key in ("query", "queries", "q", "command", "script")
+        strict = is_sql or database and name[0] != "search" and not about and re.search(r"^q$|query|queries|command|script|cypher", field)
         for v in scalars(value):
             if len(v) > 20_000:
                 return True                        # too long to read quickly, and no question a person asked
@@ -186,7 +192,7 @@ def changes_data(tool: str, tool_input: dict) -> bool:
                 return True
             firsts = {m[0].lower() for t in readings if (m := re.search(r"[a-z]+", t, re.I))}
             shaped = re.search(r";\s*\S|\bselect\b.*\bfrom\b|\bselect\s+[\w.]+\s*\(", v, re.I | re.S)
-            an_id = is_sql and "sql" not in key and not firsts and re.fullmatch(r"[\d-]*", v)          # a bank statement's number
+            an_id = is_sql and "sql" not in field and not firsts and re.fullmatch(r"[\d-]*", v)          # a bank statement's number
             if v and (strict and not an_id or database and ("/*" in v or firsts & _SQL_VERB) or firsts & _SQL_VERB and shaped) and not one_plain_read(v):
                 return True
     return False
@@ -278,10 +284,15 @@ def kind(tool: str, tool_input: dict | None = None, mine: frozenset[str] = froze
     return "other"
 
 
-_WEB_PLACE = re.compile(r"""\s*(//|\\|(https?|ftp|wss?|file|data|javascript):|\[|0x[0-9a-f]+|(\d+\.){1,3}\d+|\S*@\S*[/?\#:\\]|\S*:\S*@      # odd starts, and logins
-    |[\w-]+(\.[\w-]+)*\.[a-z][\w-]+\.?(:\d+)?([/?\#\\]|\s*$)                                         # a name with a dot
+_WEB_PLACE = re.compile(r"""\s*(//|\\|(https?|ftp|wss?|file|data|javascript):|\[|0x[0-9a-f]+|(\d+\.){1,3}\d+|\S*@\S*[/?\#:\\]|\S*:\S*@|\S*:\d*[/?\#\\]      # odd starts, logins and ports
+    |[\w%-]+(\.[\w%-]+)*\.[^\W\d_][\w%-]+\.?(:\d*)?([/?\#\\]|\s*$)                                         # a name with a dot
     |[a-z][\w-]*\.?(:\d{2,5}(\D|$)|[/\\]\S*\?))""", re.I | re.X)                                       # a machine at home
 _APP_LINK = re.compile(r"(?!https?:|ftp:|wss?:|data:|file:|javascript:)[a-z]+:[a-z][\w:-]*", re.I)               # spotify:track:1
+
+
+def as_a_browser_reads(text: str) -> str:
+    """Full-width letters, other alphabets' dots and invisible characters, the way a browser turns them into an address."""
+    return "".join(c for c in unicodedata.normalize("NFKC", text).replace("\u3002", ".") if unicodedata.category(c) != "Cf")
 
 
 def addresses(tool: str, tool_input: dict) -> list[str]:
@@ -294,7 +305,7 @@ def addresses(tool: str, tool_input: dict) -> list[str]:
                 continue
             if "://" in v and (fetches or named or key not in TEXT_FIELDS | {"query", "q"}):
                 found.append(v)
-            elif named or fetches and _WEB_PLACE.match(v):
+            elif named or fetches and _WEB_PLACE.match(as_a_browser_reads(v)):
                 found.append("https://" + v.lstrip("/"))
     return found
 
