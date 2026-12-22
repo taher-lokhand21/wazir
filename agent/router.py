@@ -6,17 +6,21 @@ import logging
 import signal
 import sys
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
 
-from .approver import friendly_tool
+from . import schedule
+from .approver import friendly_tool, spoken_people
 from .brains import brain
 from .bridge import BridgeReader, BridgeSender, Msg
 from .config import FAST_MARKER, MARKER, Config, load_config
-from .policy import can_always
+from .misri import spoken as misri_date
+from .policy import always_for
 from .prompts import fast_prompt, main_prompt
 from .rules import is_command, is_escalation, looks_quick, parse, route
 from .runner import Conversation, Outcome, fast_lane, kill_stale
 from .state import State
+from .voice import Listener, VoiceError
 
 log = logging.getLogger("agent.router")
 
@@ -27,7 +31,10 @@ HELP = (
     "• *y* or *n* answers a request (add the code if several are waiting)\n"
     "• */status* shows what's running and what's waiting on you\n"
     "• */stop* stops whatever is running\n"
-    "• */new* starts a fresh conversation (I also do that myself after 2 quiet hours)"
+    "• */new* starts a fresh conversation (I also do that myself after 2 quiet hours)\n"
+    "• */schedules* lists what I do on a timer; */schedules off 3* drops number 3\n"
+    "• */approvals* lists what I no longer ask about; */approvals off* makes me ask again\n"
+    "• Voice notes work too, for anything except a *y*"
 )
 HELP_FAST = ("\n• Quick questions get a fast answer marked 🤖⚡. Start with *deep:* to send one to the main agent, "
              "or *fast:* to force the quick one")
@@ -37,8 +44,12 @@ class Router:
     MAX_AGE_S = 60 * 60
 
     def __init__(self, cfg: Config, state: State, reader, sender, conversation: Conversation, clock=time.time,
-                 fast: Conversation | None = None):
+                 fast: Conversation | None = None, listener: Listener | None = None):
         self.cfg = cfg
+        self.listener = listener
+        self.hearing: list[tuple[Msg, str, Future]] = []      # voice notes being turned into text
+        self._ears = ThreadPoolExecutor(max_workers=1, thread_name_prefix="voice")
+        self.asked: dict[int, str] = {}                       # task -> what was asked, for the record of past conversations
         self.fast = fast
         self.fast_pending: dict[int, tuple[str, str]] = {}    # quick-lane task -> (text, quoted), for escalation
         self.state = state
@@ -70,8 +81,12 @@ class Router:
             except Exception:
                 log.exception("failed handling message rowid=%s", msg.rowid)
             self.state.set_cursor(msg.rowid)
+        for item in [h for h in self.hearing if h[2].done()]:
+            self.hearing.remove(item)
+            self.heard(*item)
         for outcome in self.conv.drain():
             self.deliver(outcome)
+        self.run_due()
         if self.fast is not None:
             for outcome in self.fast.drain():
                 self.deliver_fast(outcome)
@@ -212,13 +227,18 @@ class Router:
         text = msg.content.strip()
         if msg.media_type:
             path = self.sender.download(msg)
+            if path and msg.media_type == "audio" and self.listener is not None:
+                if not self.listener.ready():
+                    self.sender.send("First voice note: I'm downloading what I need to understand it, once. Give me a few minutes.")
+                self.hearing.append((msg, path, self._ears.submit(self.listener.hear, path)))
+                return
             path = self.conv.receive(path, msg.id) if path else None
             note = f"[{self.cfg.owner} sent a {msg.media_type}" + (f", saved at {path}]" if path else ", which could not be downloaded]")
             text = f"{note}\n{text}".strip()
         lane, text, explicit = route(text, msg.quoted_text)
         intent = parse(text, self.state.pending_codes())
         if intent.kind == "control":
-            self.control(intent.command)
+            self.control(intent.command, intent.text)
         elif intent.kind == "approval":
             self.answer_approval(intent.code, intent.decision, intent.text)
         elif intent.kind == "ambiguous_approval":
@@ -228,6 +248,47 @@ class Router:
             if not explicit:
                 lane = self.pick_lane(text, bool(msg.media_type))
             self.submit(intent.text, lane, msg.quoted_text)
+
+    def heard(self, msg: Msg, path: str, result: Future) -> None:
+        """A voice note is always a request. It can't answer an approval, because one misheard word would be enough."""
+        try:
+            words = result.result()
+        except VoiceError as exc:
+            self.sender.send(f"I couldn't understand that voice note ({exc}). Try again, or type it.")
+            return
+        except Exception:
+            log.exception("transcribing rowid=%s failed", msg.rowid)
+            self.sender.send("I couldn't turn that voice note into text. Try again, or type it.")
+            return
+        waiting = self.state.pending_codes()
+        if waiting and parse(words, waiting).kind != "task":
+            self.sender.send(f"I heard \"{words[:60]}\", but I need that typed: *y {waiting[0]}* or *n {waiting[0]}*.")
+            return
+        self.sender.send(f"🎙 \"{words[:600]}\"")
+        self.submit(f"[Voice note, turned into text on this Mac. Names may be misheard: check a name before acting on it.]\n{words}",
+                    "main", msg.quoted_text)
+
+    LATE_S = 3 * 3600
+
+    def run_due(self) -> None:
+        """Start scheduled jobs whose time has come, one at a time and never in the middle of something else."""
+        now = self.clock()
+        for row in self.state.schedules():
+            if (row["next_at"] or 0) > now or self.conv.pending:
+                break                                          # soonest first, so the rest aren't due either
+            once = row["rule"].startswith("on ")
+            try:
+                following = None if once else schedule.after(row["rule"], now)
+            except schedule.BadRule:
+                following = None
+            self.state.move_schedule(row["id"], following, now)
+            late = now - row["next_at"]
+            if late > self.LATE_S and not once:
+                log.info("schedule %s was %d min late (the Mac was off); waiting for its next turn", row["id"], late // 60)
+                continue
+            note = f" It was due {schedule.spoken(row['next_at'])}; this Mac was asleep." if late > 900 else ""
+            self.submit(f"[Scheduled job {row['id']}, {row['rule']}: {self.cfg.owner} set this up earlier and isn't waiting at the phone.{note} "
+                        f"Do it now and reply with the result. Don't create another schedule for it.]\n{row['task']}", "main")
 
     def submit(self, text: str, lane: str = "main", quoted: str = "") -> None:
         if self.fast is None:
@@ -240,7 +301,8 @@ class Router:
             body = f'[Router note: {self.cfg.owner} is replying to this earlier message: "{strip_marker(quoted.strip())[:600]}"]\n{text}'
         if lane == "main":
             body = self._main_notes() + body
-        body = f"[{datetime.fromtimestamp(self.clock()).astimezone().strftime('%a %d %b %Y, %H:%M %Z')}]\n{body}"
+        now = datetime.fromtimestamp(self.clock()).astimezone()
+        body = f"[{now.strftime('%a %d %b %Y, %H:%M %Z')}{' · ' + misri_date(now.date()) if self.cfg.bohra else ''}]\n{body}"
         try:
             cold = conv.send(task_id, body)
         except Exception as exc:
@@ -252,6 +314,7 @@ class Router:
             self.sender.send(f"Couldn't start: {exc}")
             return
         self.state.update_task(task_id, status="running", started_at=self.clock())
+        self.asked[task_id] = text
         if lane == "fast":
             self.fast_pending[task_id] = (text, quoted)
             return                                       # the answer itself comes in seconds
@@ -296,17 +359,43 @@ class Router:
         extra = ""
         if decision == "always":
             decision = "allow"
-            if can_always(row["tool"]):
-                self.state.add_always(row["tool"])
-                extra = ". I won't ask about that tool again"
+            who = always_for(row["tool"], json.loads(row["input_json"]), self.cfg.approvals)
+            if who:
+                self.state.add_grant(row["tool"], who)
+                extra = f". I won't ask again when it goes to {spoken_people(who)}. */approvals off* undoes that"
             else:
-                extra = ". That kind of action always needs a yes, so I'll keep asking"
+                extra = ". That kind of action needs a yes each time, so I'll keep asking"
         if self.state.decide(code, decision, note):
             self.sender.send(f"{code} {'approved' if decision == 'allow' else 'declined'}{extra}")
 
-    def control(self, command: str) -> None:
+    def list_schedules(self, rest: str) -> None:
+        words = rest.lower().split()
+        if len(words) == 2 and words[0] in ("off", "stop", "remove", "delete") and words[1].lstrip("#").isdigit():
+            n = int(words[1].lstrip("#"))
+            self.sender.send(f"Schedule {n} is off." if self.state.drop_schedule(n) else f"There's no schedule {n}.")
+            return
+        rows = self.state.schedules()
+        self.sender.send("\n".join(f"*{r['id']}.* {r['rule']}: {r['task'][:160]}\n    next {schedule.spoken(r['next_at'])}" for r in rows)
+                         if rows else "Nothing is scheduled. Try: \"every weekday at 8, tell me what's on today\".")
+
+    def list_approvals(self, rest: str) -> None:
+        words = rest.lower().split()
+        if words and words[0] == "off":
+            n = int(words[1].lstrip("#")) if len(words) > 1 and words[1].lstrip("#").isdigit() else None
+            gone = self.state.drop_grants(n)
+            self.sender.send(f"Done. I'll ask again ({gone} removed)." if gone else "There was nothing to undo.")
+            return
+        rows = self.state.grants()
+        self.sender.send("I don't ask about these any more:\n" + "\n".join(f"*{r['id']}.* {friendly_tool(r['tool'])}: {r['scope']}" for r in rows)
+                         if rows else "You haven't given any standing yes. When I ask about a message, *always CODE* covers that person from then on.")
+
+    def control(self, command: str, rest: str = "") -> None:
         if command == "/help":
             self.sender.send(HELP + (HELP_FAST if self.fast is not None else ""))
+        elif command == "/schedules":
+            self.list_schedules(rest)
+        elif command == "/approvals":
+            self.list_approvals(rest)
         elif command in ("/new", "/reset"):
             self.finish(self.conv.kill() + self._kill_fast(), "stopped")
             for key in ("main_session", "main_ctx", "carry_over"):
@@ -331,6 +420,9 @@ class Router:
 
     def shutdown(self) -> None:
         """Stop every process the router started; launchd's stop only reaches the router itself."""
+        if self.listener is not None:
+            self.listener.stop()
+        self._ears.shutdown(wait=False, cancel_futures=True)
         self.conv.shutdown()
         if self.fast is not None:
             self.fast.shutdown()
@@ -350,6 +442,12 @@ class Router:
                                    result_preview=text[:300])
             self.state.expire_for_task(str(tid))
 
+    def record(self, task_ids: list[int], reply: str) -> None:
+        """Keep both sides of the exchange, so later conversations can look back at it."""
+        said = "\n".join(self.asked.pop(t) for t in task_ids if t in self.asked)
+        if said:
+            self.state.remember(said, reply, self.clock())
+
     def deliver(self, outcome: Outcome) -> None:
         if outcome.kind == "progress":
             detail = f" Latest: {outcome.text[:500]}" if outcome.text else ""
@@ -363,6 +461,7 @@ class Router:
             if self.conv.context_tokens:
                 self.state.set("main_ctx", str(self.conv.context_tokens))
             self.finish(outcome.task_ids, "done" if outcome.ok else "failed", outcome.session_id, text)
+            self.record(outcome.task_ids, text if outcome.ok else f"(failed: {text})")
             self.sender.send(text if outcome.ok else f"That failed: {text}")
         elif outcome.kind == "exit":
             self.finish(outcome.task_ids, "failed", text=outcome.text)
@@ -378,6 +477,7 @@ class Router:
             asked = [self.fast_pending.pop(t, ("", ""))[0] for t in outcome.task_ids]
             self._remember("fast", user=" / ".join(a for a in asked if a)[:400], reply=text[:400])
             self.finish(outcome.task_ids, "done", text=text)
+            self.record(outcome.task_ids, text)
             self.sender.send(text, marker=FAST_MARKER)
             return
         why = "quick lane escalated" if outcome.kind == "result" and outcome.ok else f"quick lane: {outcome.text}"
@@ -416,14 +516,16 @@ def trim_logs(folder) -> None:
 
 
 def build(cfg: Config, state: State, reader, sender) -> Router:
+    listener = Listener(cfg) if cfg.voice_model else None
     if brain(cfg).name == "local":
         from .local import LocalConversation, OpenCodeServer
         from .setup import mcp_config
         server = OpenCodeServer(cfg, servers=lambda: mcp_config(cfg)["mcpServers"], prompt=lambda: main_prompt(cfg))
-        return Router(cfg, state, reader=reader, sender=sender, conversation=LocalConversation(cfg, state, server, sender))
+        return Router(cfg, state, reader=reader, sender=sender, conversation=LocalConversation(cfg, state, server, sender),
+                      listener=listener)
     fast = Conversation(cfg, state, lane=fast_lane(cfg), prompt=lambda: fast_prompt(cfg)) if cfg.quick_lane else None
     main_conv = Conversation(cfg, state, prompt=lambda: main_prompt(cfg))
-    return Router(cfg, state, reader=reader, sender=sender, conversation=main_conv, fast=fast)
+    return Router(cfg, state, reader=reader, sender=sender, conversation=main_conv, fast=fast, listener=listener)
 
 
 def main() -> None:

@@ -215,7 +215,8 @@ def check_edit(paths: list[str], workspace: Path) -> tuple[str, str]:
     return "ask", "This changes a file."
 
 
-def decide(req: dict, keys: dict[str, str], bridge_port: int, workspace: Path) -> tuple[str, str, str, dict]:
+def decide(req: dict, keys: dict[str, str], bridge_port: int, workspace: Path,
+           rules: dict | None = None) -> tuple[str, str, str, dict]:
     """(decision, reason, tool name, details to show) for one OpenCode permission request. Fails closed."""
     action = str(req.get("action", "?"))
     meta = req.get("metadata") if isinstance(req.get("metadata"), dict) else {}
@@ -243,7 +244,7 @@ def decide(req: dict, keys: dict[str, str], bridge_port: int, workspace: Path) -
     details = meta.get("input")
     if not tool.startswith("mcp__") or not isinstance(details, dict):
         return "deny", NO_DETAILS, tool, {"resources": resources}
-    decision, reason = policy.check(tool, details, bridge_port, mode="manual")
+    decision, reason = policy.check(tool, details, bridge_port, mode="manual", rules=rules)
     if decision not in ("allow", "deny"):
         decision, reason = "ask", reason or "This needs a yes."
     return decision, reason, tool, details
@@ -507,8 +508,9 @@ class LocalConversation:
         for req in reqs:
             if req.get("sessionID") != sid or req.get("id") in relayed:
                 continue
-            decision, reason, tool, details = decide(req, keys, self.cfg.bridge_port, self.cfg.paths.workspace)
-            if decision == "allow" or (decision == "ask" and policy.can_always(tool) and self.state.is_always(tool)):
+            decision, reason, tool, details = decide(req, keys, self.cfg.bridge_port, self.cfg.paths.workspace, self.cfg.approvals)
+            if decision == "allow" or (decision == "ask" and
+                                       self.state.granted(tool, policy.always_for(tool, details, self.cfg.approvals))):
                 self._reply(sid, req["id"], "once")
                 continue
             if decision == "deny":
@@ -516,7 +518,7 @@ class LocalConversation:
                 continue
             task = self.state.get("current_task") or "?"
             code = self.state.create_approval(task, tool, details)
-            if not self.sender.send(request_text(code, tool, details)):
+            if not self.sender.send(request_text(code, tool, details, self.cfg.approvals)):
                 self.state.decide(code, "expired")
                 self._reply(sid, req["id"], "reject", "The approval request could not be delivered on WhatsApp, so nothing ran.")
                 continue

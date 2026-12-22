@@ -2,7 +2,9 @@
 
 Your own assistant, running on an old Mac at home, that you text on WhatsApp. A *wazir* was the king's trusted adviser: it handles things, and checks with you before anything important.
 
-It answers in your own chat ("Message yourself"). It can read your calendar, email and WhatsApp, search the web and work with files. **Before it sends, changes or deletes anything, it asks you, and nothing happens until you text back "y".**
+It answers in your own chat ("Message yourself"), typed or by voice note. It can read your calendar, email and WhatsApp, search the web, work with files and do things on a timer. **Before it messages anyone, deletes, pays or publishes, it asks you, and nothing happens until you text back "y".**
+
+It was made for the Bohra community: ask *what are the qasar rules?* and it sends you the passage from the Sahifa, with the page and a link. ([How that works, and how to turn it off](docs/deen.md)) *This part starts working when Al-Ishraaq switches its side on. Everything else works today.*
 
 ![Two example chats: a calendar question answered straight away, and a message to a friend that waits for a yes](docs/images/chat.png)
 
@@ -98,15 +100,17 @@ Clone it to ~/wazir and follow AGENTS.md.
 |---|---|---|
 | Put files in `~/.wazir` | Settings, your WhatsApp session, logs. Only your user can read them | Covered by `./kit` |
 | Download the WhatsApp bridge | [Open source](https://github.com/taher-lokhand21/whatsapp-mcp), checked against a fixed fingerprint | Covered by `./kit` |
+| Download Whisper, 1.6 GB | To understand voice notes without sending them anywhere | Covered by `./kit` |
 | Two background jobs | So it starts when you log in | Covered by `./kit` |
 | Link WhatsApp | To read and send as you | You, by scanning the code |
 | Gmail and Calendar | To look things up | You, at claude.ai |
 | Mac password, once | To stay awake with the lid shut. Optional | You, in a macOS box |
 | Cloudflare key | To put pages online. Optional | You, in a macOS box |
+| Al-Ishraaq | To answer Deen questions from the Sahifa. Optional | You, by pressing Allow |
 
 It doesn't need Full Disk Access, Accessibility or screen recording.
 
-**Once it's running,** lookups and drafts just happen. Sending, replying, sharing, booking, deleting, and any tool the kit doesn't recognise wait for your "y". Sharing a file with "anyone with the link" is always refused. The rules are in [policy.py](agent/policy.py), one short file. Shell commands also run in a macOS sandbox that keeps them out of the rest of your Mac. ([What protects you, and what doesn't](docs/privacy.md#what-protects-you))
+**Once it's running,** lookups, drafts and everyday changes in your own apps just happen. Sending, sharing, deleting, paying, publishing and changing who has access wait for your "y". Answer "always" to stop it asking about one person, or [write your own rules](docs/approvals.md). Sharing a file with "anyone with the link" is always refused. Shell commands also run in a macOS sandbox that keeps them out of the rest of your Mac. ([What protects you, and what doesn't](docs/privacy.md#what-protects-you))
 
 ## Things to text it
 
@@ -115,12 +119,19 @@ It doesn't need Full Disk Access, Accessibility or screen recording.
 - *find three dentists near home that take new patients, with prices*
 - *move my 3pm to Thursday and tell everyone why*
 - a photo of a flyer, with *add this to my calendar*
+- a voice note, about any of these
+- *every weekday at 7:30, tell me what's on today*
+- *what was that dentist you found last month?*
+- *what are the qasar rules?*
 - *remember that I don't take calls before 10*
 
-Text **/help** for the short list of commands, **/stop** to stop it mid-task, or **/new** to start over.
+Text **/help** for the short list of commands, **/stop** to stop it mid-task, **/schedules** to see what's on a timer, or **/new** to start over.
 
 ## Once it's working
 
+- **[Voice notes, reminders and memory](docs/everyday.md).** What each one does and its limits.
+- **[Choose what it asks you about](docs/approvals.md).** Stop it asking about your family, or never let it delete.
+- **[Deen questions from the Sahifa](docs/deen.md).** `./kit sahifa`, with your ITS sign-in.
 - **[Connect the right apps](docs/apps.md).** A base set of four, in the order they earn their keep.
 - **[Reach it from your main computer](docs/main-computer.md).** Free with Tailscale. Your main Claude can then look after it for you.
 - **[Give it your skills and tools](docs/skills.md).** Bring over what you already use in Claude Code.
@@ -145,6 +156,8 @@ Or run `claude` in that folder and say what you're seeing. It has the troublesho
 | `./kit doctor` | Find what's broken and how to fix it |
 | `./kit restart` / `./kit stop` | Turn it on and off |
 | `./kit skills` / `./kit tools` | See or change what it has been given |
+| `./kit approvals` | See or change what it asks you about |
+| `./kit sahifa` | Connect Al-Ishraaq for Deen questions |
 | `./kit gmail` | Add gmail-mcp for all your Gmail accounts |
 | `./kit brain openrouter` | Switch to pay-per-use models on OpenRouter ([step by step](docs/openrouter.md)) |
 | `./kit brain local` | Switch to a model on this Mac ([what that means](docs/local.md)) |

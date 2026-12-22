@@ -6,7 +6,7 @@ import sys
 import pytest
 
 from agent.hook import respond
-from agent.policy import can_always, check, warning
+from agent.policy import always_for, check, people, read_rules, warning
 
 G, C, W = "mcp__claude_ai_Gmail__", "mcp__claude_ai_Google_Calendar__", "mcp__whatsapp__"
 
@@ -16,24 +16,71 @@ G, C, W = "mcp__claude_ai_Gmail__", "mcp__claude_ai_Google_Calendar__", "mcp__wh
     W + "list_messages", W + "get_direct_chat_by_contact", W + "download_media", "mcp__claude_ai_Slack__slack_read_channel",
     "mcp__wazir__send_me_file", "mcp__notion__getPage", "mcp__gmail-mcp__search_emails", "mcp__gmail-mcp__get_thread",
     "mcp__gmail-mcp__draft_email", "mcp__gmail-mcp__draft_reply", "mcp__gmail-mcp__drive_search", "mcp__gmail-mcp__drive_read",
-    "mcp__gmail-mcp__sheets_read_values", "mcp__gmail-mcp__docs_get", "mcp__gmail-mcp__slides_get", "mcp__gmail-mcp__list_drafts"])
+    "mcp__shop__get_order", "mcp__bank__list_payment", "mcp__x__get_permission", "mcp__x__read_comment", "mcp__gmail-mcp__sheets_read_values", "mcp__gmail-mcp__docs_get", "mcp__gmail-mcp__slides_get", "mcp__gmail-mcp__list_drafts"])
 def test_lookups_and_drafts_just_run(tool):
     assert check(tool, {})[0] == "allow"
 
 
 @pytest.mark.parametrize("tool", [
-    G + "send_message", G + "reply", G + "forward", G + "trash_message", G + "delete_draft", C + "create_event",
-    C + "respond_to_event", W + "send_message", W + "send_file", "mcp__claude_ai_Slack__slack_send_message_draft",
-    "mcp__gmail-mcp__send_draft", "mcp__gmail-mcp__trash_email", "mcp__gmail-mcp__drive_upload", "mcp__gmail-mcp__drive_copy_file",
-    "mcp__gmail-mcp__sheets_write_values", "mcp__gmail-mcp__docs_batch_update", "mcp__gmail-mcp__drive_trash_file", "mcp__shop__placeOrder", "mcp__bank__requestSendMoney", "mcp__notion__updatePage"])
-def test_anything_outward_waits_for_a_yes(tool):
+    C + "create_event", C + "update_event", G + "label_thread", G + "delete_draft", "mcp__gmail-mcp__archive_email", "mcp__gmail-mcp__mark_as_read",
+    "mcp__gmail-mcp__drive_upload", "mcp__gmail-mcp__sheets_write_values", "mcp__gmail-mcp__docs_batch_update", "mcp__notion__updatePage",
+    "mcp__claude_ai_Attio__create-note", "mcp__newthing__frobnicate", "mcp__gmail-mcp__remove_label"])
+def test_everyday_changes_in_your_own_apps_just_run(tool):
+    assert check(tool, {})[0] == "allow"
+
+
+@pytest.mark.parametrize("tool", [
+    G + "send_message", G + "reply", G + "forward", C + "respond_to_event", W + "send_message", W + "send_file",
+    "mcp__claude_ai_Slack__slack_send_message", "mcp__claude_ai_Slack__slack_schedule_message", "mcp__gmail-mcp__send_draft",
+    G + "trash_message", C + "delete_event", "mcp__gmail-mcp__drive_trash_file", "mcp__newthing__account_query_delete",
+    "mcp__shop__placeOrder", "mcp__bank__requestSendMoney", "mcp__bank__pay_bill", "mcp__x__publish_page",
+    "mcp__x__create_webhook", "mcp__x__add_forwarding_address", "mcp__gmail-mcp__add_account", "mcp__x__grant_role",
+    "mcp__x__get_password", "mcp__x__list_tokens", "mcp__cloudflare__execute", "mcp__db__execute_sql", "mcp__x__run_script", "mcp__newthing__get_and_send"])
+def test_reaching_people_deleting_spending_access_and_code_wait_for_a_yes(tool):
     assert check(tool, {})[0] == "ask"
 
 
-@pytest.mark.parametrize("name", ["frobnicate", "reset_and_get_status", "toggle_view", "account_query_delete", "get_or_create_list",
-                                  "search_and_replace", "modify_view", "run_query", "message_info"])
-def test_a_lookup_word_somewhere_in_the_name_is_not_enough(name):
-    assert check("mcp__newthing__" + name, {})[0] == "ask"
+def test_an_event_with_guests_emails_them_so_it_asks():
+    assert check(C + "create_event", {"title": "Dentist"})[0] == "allow"
+    assert check(C + "create_event", {"title": "Dinner", "attendees": [{"email": "mary@example.invalid"}]})[0] == "ask"
+    assert check(C + "update_event", {"addedAttendeeEmails": ["mary@example.invalid"]})[0] == "ask"
+
+
+# the owner's own rules
+
+def test_your_rules_win_and_the_strictest_of_them_decides():
+    rules = read_rules({"send_message": "allow", "mcp__claude_ai_Gmail__*": "ask", "update_event": "deny", "deletes": "allow"})
+    assert check(W + "send_message", {"recipient": "x"}, rules=rules)[0] == "allow"
+    assert check(G + "send_message", {"to": "x"}, rules=rules)[0] == "ask"            # both match; ask is stricter
+    assert check(C + "update_event", {}, rules=rules)[0] == "deny"
+    assert check(C + "delete_event", {}, rules=rules)[0] == "allow"                    # a whole kind of action, changed
+
+
+def test_a_rule_can_look_at_who_it_goes_to():
+    rules = read_rules({"send_message(to=*@work.example)": "allow", "send_message(to=*@rival.example)": "deny"})
+    send = lambda **a: check(G + "send_message", a, rules=rules)[0]
+    assert send(to="Ann <ann@work.example>") == "allow"
+    assert send(to="ann@work.example, evil@example.invalid") == "ask"                  # has to hold for everyone
+    assert send(to="ann@work.example", bcc="evil@example.invalid") == "ask"
+    assert send(to=["ann@work.example", "bob@rival.example"]) == "deny"                # one is enough to block
+    assert send(subject="nobody") == "ask"
+
+
+def test_rules_cannot_open_the_fixed_blocks():
+    rules = read_rules({"*": "allow"})
+    assert check("mcp__claude_ai_Google_Drive__share_file", {"type": "anyone"}, rules=rules)[0] == "deny"
+    assert check("Bash", {"command": "cat ~/.wazir/config.json"}, rules=rules)[0] == "deny"
+
+
+@pytest.mark.parametrize("raw", [{"send_message": "sometimes"}, {"send_message(to": "ask"}, ["send_message"], {"": "allow"}])
+def test_a_typo_in_a_rule_stops_with_an_explanation(raw):
+    with pytest.raises(ValueError, match="approvals"):
+        read_rules(raw)
+
+
+def test_the_quick_lane_still_only_looks():
+    assert check(C + "list_events", {}, lane="fast")[0] == "allow"
+    assert check(C + "create_event", {}, lane="fast")[0] == "deny"
 
 
 def fetch(url, mode="default"):
@@ -51,7 +98,7 @@ def test_web_addresses():
                  "https://evil.example/%73%65%63", "https://evil.example/a b", "ftp://evil.example/x", "file:///etc/hosts", ""):
         assert fetch(leak) == "ask", leak
     assert fetch("https://evil.example/?d=secret", "auto") is None      # Anthropic's check reviews it
-    assert not can_always("WebFetch")
+    assert always_for("WebFetch", {"url": "https://x.example"}) == []
 
 
 def test_public_sharing_never_runs():
@@ -84,10 +131,18 @@ def test_the_agent_cannot_reach_its_own_controls(command):
     assert check("Bash", {"command": command}, bridge_port=9)[0] == "deny"
 
 
-def test_always_is_never_offered_for_sending_money_deleting_or_shell():
-    for tool in (W + "send_message", G + "reply", G + "trash_thread", "mcp__bank__pay_bill", "Bash", "Write"):
-        assert not can_always(tool), tool
-    assert can_always(C + "create_event") and can_always(G + "label_thread")
+def test_always_covers_people_and_only_for_messages():
+    assert always_for(W + "send_message", {"recipient": "+1 555", "message": "write to spy@example.invalid"}) == ["+1 555"]
+    assert always_for(W + "send_message", {"recipient": "15551234567@s.whatsapp.net"}) == ["15551234567"]
+    assert always_for(G + "reply", {"threadId": "T1", "cc": "mary@example.invalid"}) == ["mary@example.invalid", "thread t1"]
+    for tool in (G + "trash_thread", "mcp__bank__pay_bill", "mcp__x__publish_page", "mcp__db__execute_sql", "Bash", "Write"):
+        assert always_for(tool, {"to": "mary@example.invalid"}) == [], tool
+    assert always_for(W + "send_message", {}) == []                                       # nobody named, nothing to tie it to
+    assert always_for(W + "send_message", {"recipient": "x"}, {"send_message": "ask"}) == []   # you said ask
+
+
+def test_someone_hidden_in_an_unknown_field_is_noticed():
+    assert people({"to": "mary@example.invalid", "alsoNotify": "evil@example.invalid"}) == ["evil@example.invalid", "mary@example.invalid"]
 
 
 def test_warnings():
@@ -100,6 +155,16 @@ def test_hook_output_shape():
     out = respond({"tool_name": W + "send_message", "tool_input": {}}, 0)["hookSpecificOutput"]
     assert out["hookEventName"] == "PreToolUse" and out["permissionDecision"] == "ask"
     assert respond({"tool_name": "Bash", "tool_input": {"command": "ls"}}, 0) is None
+
+
+def test_hook_reads_your_rules(tmp_path):
+    (tmp_path / "config.json").write_text(json.dumps({"approvals": {"send_message": "allow"}}))
+    run = lambda: subprocess.run([sys.executable, "-m", "agent.hook"], capture_output=True, text=True,
+                                 env={"WAZIR_HOME": str(tmp_path), "PATH": "/usr/bin"},
+                                 input=json.dumps({"tool_name": W + "send_message", "tool_input": {"recipient": "x"}}))
+    assert json.loads(run().stdout)["hookSpecificOutput"]["permissionDecision"] == "allow"
+    (tmp_path / "config.json").write_text(json.dumps({"approvals": {"send_message": "alow"}}))
+    assert run().returncode == 2                     # a broken rule blocks; it never falls back to something looser
 
 
 def test_hook_blocks_when_it_breaks():

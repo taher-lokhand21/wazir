@@ -15,15 +15,15 @@ Talk in short, plain sentences. One step at a time. Say what is about to happen 
 **1. Check the Mac.** Run `./kit doctor --json`. Each check says how to fix it and who can: `"who": "agent"` is yours to run, `"who": "you"` means the person. "WhatsApp bridge" and "WhatsApp" will be missing at this point; that's the next steps. Fix any other `bad` before going on. If this folder is in Documents, Desktop or Downloads, macOS will hide it from background jobs, so it has to move to the home folder first.
 
 **2. Explain and ask.** Tell them, in your own words:
-- The agent reads their WhatsApp and any apps they connect. It looks things up by itself and asks them on WhatsApp before it sends, changes or deletes anything.
+- The agent reads their WhatsApp and any apps they connect. It looks things up and makes everyday changes (a calendar entry, a draft) by itself. It asks them on WhatsApp before anything reaches another person, or is deleted, paid for or made public. They can change that (`docs/approvals.md`).
 - WhatsApp's terms don't allow unofficial apps like this, and WhatsApp can restrict or ban an account that links one. This is their real number, so it's their decision.
 - Messages the agent works on go to the company running the AI model (Anthropic, on a Claude plan). With a local model nothing leaves the Mac.
 
 If they already run another WhatsApp agent on this number, it has to be turned off first, or both will answer.
 
-Then ask what name the agent should call them, and whether they want to go ahead. Stop if they don't.
+Then ask what name the agent should call them, whether they are Dawoodi Bohra (it adds the Misri date and Deen answers from the Sahifa), and whether they want to go ahead. Stop if they don't.
 
-**3. Install.** `./kit install --name "Their Name"`. It finds their Claude plan and picks sensible models. Only if they have no paid Claude plan, or want nothing to leave the Mac, read `docs/plans.md` with them and add `--brain openrouter` or `--brain local`. For OpenRouter, run `./kit key openrouter` next. For local, tell them first what our test found (`docs/local.md`): with 32 GB of memory or more it gets everyday requests right nearly as often as Claude, more slowly, and falls well behind on longer jobs; below 24 GB it gets about half right and takes minutes each. It downloads a 4 to 19 GB model, so run it with a long timeout.
+**3. Install.** `./kit install --name "Their Name"`, with `--no-bohra` if they aren't. It downloads 1.6 GB for voice notes, so use a 10-minute timeout; if it runs out, run it again and it carries on. It finds their Claude plan and picks sensible models. Only if they have no paid Claude plan, or want nothing to leave the Mac, read `docs/plans.md` with them and add `--brain openrouter` or `--brain local`. For OpenRouter, run `./kit key openrouter` next. For local, tell them first what our test found (`docs/local.md`): with 32 GB of memory or more it gets everyday requests right nearly as often as Claude, more slowly, and falls well behind on longer jobs; below 24 GB it gets about half right and takes minutes each. It downloads a 4 to 19 GB model, so run it with a long timeout.
 
 **4. Connect apps.** On a Claude plan: `./kit connect` opens the page. Ask them to connect **Gmail** and **Google Calendar**, and tell you when done. Check with `./kit connect --check`. These two are enough to start. Without a Claude plan, or with several Google accounts, use gmail-mcp instead: walk them through making a Google key ([its step 1](https://github.com/taher-lokhand21/gmail-mcp#1-make-a-google-key)), then `./kit gmail --key PATH_TO_THE_FILE` and `./kit gmail --add THEIR_EMAIL` (a Google sign-in opens on screen).
 
@@ -33,11 +33,13 @@ Then ask what name the agent should call them, and whether they want to go ahead
 
 **7. Teach it a little.** Ask for their home city, and for two or three people they mention often. Save each answer with `./kit about "Lives in Leeds"`.
 
-**8. Finish.** Run `./kit doctor`. Then suggest three things to text it that fit what they connected, and remind them: a 🤖 reaction means it got the message; none within a few seconds means it's down, and `./kit doctor` says why.
+**8. Deen questions,** if they're Bohra. `./kit sahifa` opens Al-Ishraaq; they sign in with their ITS and press Allow. If it says Al-Ishraaq isn't taking questions yet, tell them and move on.
+
+**9. Finish.** Run `./kit doctor`. Then suggest three things to text it that fit what they connected, one of them a voice note, and remind them: a 🤖 reaction means it got the message; none within a few seconds means it's down, and `./kit doctor` says why.
 
 Offer Chrome only if they ask for things that need a website login. It takes the Claude in Chrome extension and `./kit install --chrome`; see `docs/apps.md`.
 
-When they've used it for a few days, offer the next steps one at a time: more apps (`docs/apps.md`), reaching it from their main computer (`docs/main-computer.md`), their own skills (`docs/skills.md`), and publishing pages (`docs/publish.md`).
+When they've used it for a few days, offer the next steps one at a time: a morning briefing or other regular jobs (`docs/everyday.md`), more apps (`docs/apps.md`), reaching it from their main computer (`docs/main-computer.md`), their own skills (`docs/skills.md`), and publishing pages (`docs/publish.md`).
 
 ## From the owner's main computer
 
@@ -48,7 +50,7 @@ ssh agent-mac 'cd ~/wazir && ./kit doctor'
 ```
 
 - **Checking and fixing.** `doctor`, `logs`, `restart` and `update` all work over SSH. Don't judge the Claude sign-in by running `claude` over SSH: macOS hides it from remote sessions. `./kit doctor` checks it properly.
-- **Screen-only steps.** `pair`, `key` and `awake` need the agent Mac's own screen, and say so. Ask the owner to open Screen Sharing (`vnc://` and the Mac's name).
+- **Screen-only steps.** `pair`, `key`, `sahifa` and `awake` need the agent Mac's own screen, and say so. Ask the owner to open Screen Sharing (`vnc://` and the Mac's name).
 - **Copying skills.** Ask which ones; suggest a handful that suit someone texting from a phone, and leave out programming ones. Read each for anything private or specific to this computer, and tell the owner what you find. Then, for each:
 
 ```bash
@@ -72,15 +74,18 @@ ssh agent-mac 'cd ~/wazir && ./kit skills add ~/kit-inbox/NAME'
 | "WhatsApp wants a newer bridge" (405) | WhatsApp dropped support for this version | `./kit update`. If the newest version still fails, check the repo's issues |
 | "Your phone unlinked this computer" | WhatsApp logged this device out | `./kit pair` |
 | It ignores messages typed on a laptop | It only takes orders typed on the phone | Text it from the phone |
+| Voice notes come back as "couldn't understand" | The download didn't finish, or macOS is older than 14 on Apple silicon | `./kit install`, then `./kit logs` |
+| It asks too often, or too little | The rules | `./kit approvals`, and `docs/approvals.md` |
 | It can't see Gmail | Not connected, or not signed in with a Claude plan | `./kit connect --check` |
 
 ## Working on the code
 
 Python 3.11+, two dependencies (`mcp` and `certifi`). Run `uv run pytest` before and after a change.
 
-- `agent/router.py` reads the owner's own chat and runs the show. `runner.py` keeps Claude Code processes alive. `local.py` is the other engine: OpenCode with a model in Ollama, its tool requests answered by `policy.py`. `policy.py` decides what needs a yes. `approver.py` asks on WhatsApp and holds the agent's own tools. `publish.py` puts pages on Cloudflare. `skills.py` cleans and adds skills. `setup.py`, `pair.py`, `doctor.py` and `cli.py` are the `./kit` commands.
+- `agent/router.py` reads the owner's own chat and runs the show. `runner.py` keeps Claude Code processes alive. `local.py` is the other engine: OpenCode with a model in Ollama, its tool requests answered by `policy.py`. `policy.py` decides what needs a yes. `approver.py` asks on WhatsApp and holds the agent's own tools. `schedule.py` reads times like "every weekday at 08:00". `voice.py` turns voice notes into text in a separate process. `sahifa.py` fetches passages from Al-Ishraaq and sends them past the model. `misri.py` works out the date. `publish.py` puts pages on Cloudflare. `skills.py` cleans and adds skills. `setup.py`, `pair.py`, `doctor.py` and `cli.py` are the `./kit` commands.
 - Settings, messages and logs live in `~/.wazir`, never in this folder. Don't commit anything from there.
 - Tests use `PretendBridge` and a recipient that can't exist. Never point a test at a real bridge or number.
-- `policy.py` fails closed. A tool it doesn't recognise asks first. Keep it that way, and add a test for every rule you change.
+- `policy.py` sorts tools by name into eight kinds. Reaching people, deleting, money, public, access and code ask; a tool that fits none of those runs. If you find one in the wrong group, add its word and a test. The hook itself fails closed: if it breaks, nothing runs.
+- No model writes, shortens or explains a ruling. `ask_sahifa` tells it which chapters were sent and nothing more. Keep it that way.
 - Safety has two layers: `policy.py` reads the request, and the sandbox in `setup.py` holds even when a command is disguised. The agent can write to `~/.wazir/workspace`, so never load code or settings from there.
 - Everyone who installs this trusts it with their messages. Prefer the boring, small change.

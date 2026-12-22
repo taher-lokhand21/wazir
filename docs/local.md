@@ -75,11 +75,12 @@ Intel Macs run models on the processor only. Too slow to be useful.
 | Gmail | Through claude.ai, or [gmail-mcp](apps.md#several-google-accounts-or-no-claude-plan) | [gmail-mcp](apps.md#several-google-accounts-or-no-claude-plan) only |
 | Calendar, Drive, Chrome, web search | Yes | No. It can open a web page by its address |
 | Shell commands | Yes, in a sandbox | None. OpenCode has no sandbox, so the kit hides the shell |
-| Approvals on WhatsApp | Yes | Yes, the same rules from [policy.py](../agent/policy.py) |
+| Approvals on WhatsApp | Yes | Yes, [the same rules](approvals.md) |
+| Voice notes, reminders, memory, Sahifa | Yes | Yes. Small models set reminders less reliably, so check the confirmation |
 | Quick lane for simple questions | Yes, from 12 GB | No |
 | Typical answer in our test | 16 seconds | About 2½ minutes on an 8 GB M1 Air; 25 to 46 seconds on an M5 Pro with the 27B model |
 
-Every tool request goes through the kit. OpenCode is set to ask about everything, and the kit answers each request with the same rules the Claude version uses: lookups go ahead, sends wait for your "y", the kit's own controls are refused. OpenCode is never told "always"; the kit keeps that list. File reads are checked too. A read that leads outside the agent's folder, through a shortcut (symlink) or otherwise, is refused. So is a read beside a file named AGENTS.md, because OpenCode would take that file as instructions.
+Every tool request goes through the kit. OpenCode is set to ask about everything, and the kit answers each request with the same rules the Claude version uses: lookups and everyday changes go ahead, sends wait for your "y", the kit's own controls are refused. OpenCode is never told "always"; the kit keeps that list. File reads are checked too. A read that leads outside the agent's folder, through a shortcut (symlink) or otherwise, is refused. So is a read beside a file named AGENTS.md, because OpenCode would take that file as instructions.
 
 ## How much worse is it
 

@@ -233,11 +233,19 @@ def always_on() -> list[Check]:
 
 
 def extras(cfg: Config) -> list[Check]:
-    """Optional things, mentioned only once they're set up."""
-    if not cfg.cloudflare_account:
-        return []
-    return [Check("Cloudflare", "ok", "can publish pages") if key_saved("cloudflare") else
-            Check("Cloudflare", "bad", "the key is missing", "./kit key cloudflare", "you")]
+    """Optional things. None of them stops the agent working."""
+    from .voice import Listener, too_old
+    out = []
+    if cfg.voice_model and cfg.paths.bridge_bin.exists():
+        out.append(Check("Voice notes", "ok", "turned into text on this Mac") if Listener(cfg).ready() else
+                   Check("Voice notes", "warn", "need macOS 14 or newer on this Mac", "Update macOS in System Settings", "you") if too_old() else
+                   Check("Voice notes", "warn", "the 1.6 GB download isn't finished", "./kit install", "agent"))
+    if cfg.bohra and key_saved("sahifa"):
+        out.append(Check("Sahifa", "ok", "connected to Al-Ishraaq for Deen questions"))
+    if cfg.cloudflare_account:
+        out.append(Check("Cloudflare", "ok", "can publish pages") if key_saved("cloudflare") else
+                   Check("Cloudflare", "bad", "the key is missing", "./kit key cloudflare", "you"))
+    return out
 
 
 def everything(cfg: Config) -> list[Check]:

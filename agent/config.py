@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 MARKER = "🤖"
@@ -59,6 +59,10 @@ class Config:
     effort: str = "medium"
     chrome: bool = False
     cloudflare_account: str = ""          # where publish_site puts pages
+    approvals: dict = field(default_factory=dict)      # the owner's rules; see policy.py and docs/approvals.md
+    voice_model: str = "large-v3-turbo"   # turns voice notes into text on this Mac; "" leaves them as files
+    bohra: bool = True                    # Deen questions from the Sahifa, the Misri date, and names we'd recognise
+    sahifa_url: str = "https://alishraaq.com"
     command_devices: tuple = (0,)         # WhatsApp devices allowed to give orders (0 = your phone)
     task_timeout_s: int = 45 * 60
     approval_timeout_s: int = 15 * 60
@@ -134,6 +138,8 @@ def load_config(root: Path | None = None) -> Config:
         raw["provider"] = "local"
     if "command_devices" in raw:
         raw["command_devices"] = tuple(raw["command_devices"])
+    from .policy import read_rules
+    read_rules(raw.get("approvals", {}))
     cfg = Config(root=root, **raw)
     if cfg.reply_to and cfg.reply_to not in cfg.self_jids:
         raise ValueError("reply_to must be one of self_jids: the agent only replies in your own chat")

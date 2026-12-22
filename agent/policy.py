@@ -1,9 +1,14 @@
 """What the agent may do by itself, what waits for your "y", and what it may never do.
 
 A PreToolUse hook (hook.py) asks this file about every shell command, web page
-and connected-app tool. New tools work without editing a list: a tool runs by
-itself only if its name starts with a lookup word like "get" or "search".
-Everything else waits for you.
+and connected-app tool. Most app tools just run. The ones that reach other
+people, delete, spend, publish, hand out access or run code wait for you.
+Decisions come in this order, and none of them is made by a model:
+
+1. Fixed blocks: the kit's own controls, and sharing with "anyone who has the link".
+2. Your rules, from "approvals" in config.json. The strictest match wins.
+3. Your "always" answers. Each covers one tool and the people it was given for.
+4. The defaults below, by kind of action. "approvals" can change those too.
 
 Matching text can't catch every shell trick, so it is only the first layer. The
 shell also runs in a macOS sandbox (setup.py) that can't write outside the
@@ -13,25 +18,47 @@ from __future__ import annotations
 
 import json
 import re
+from fnmatch import fnmatchcase
 from pathlib import Path
 from urllib.parse import urlsplit
 
 OWN_SERVER = "wazir"
-OWN_TOOLS = {"approve", "send_me_file", "publish_site", "list_sites", "remove_site"}   # exact names, nothing else
+OWN_TOOLS = {"approve", "send_me_file", "publish_site", "list_sites", "remove_site", "search_conversations", "add_schedule",
+             "list_schedules", "remove_schedule", "ask_sahifa"}   # exact names, nothing else
 CHROME = "mcp__claude-in-chrome__"
 
+# What each kind of app action does unless you say otherwise.
+DEFAULTS = {"lookups": "allow", "other": "allow", "sends": "ask", "deletes": "ask", "money": "ask", "public": "ask",
+            "access": "ask", "code": "ask"}
+EFFECTS = ("allow", "ask", "deny")
+WHY = {"lookups": "Lookup only.", "other": "An everyday change in the owner's own apps.", "sends": "This reaches other people.",
+       "deletes": "This deletes or cancels something.", "money": "This spends or moves money.",
+       "public": "This puts something in public.", "access": "This changes who can get in, or where things are sent.",
+       "code": "This runs code."}
+
 READ = set("""get list search read find fetch query view show check lookup describe count whoami suggest
-resolve browse download""".split())
-WRITE = set("""send reply forward post publish share unshare delete trash remove archive create update edit write
-append insert move rename copy cancel respond rsvp accept decline invite pay transfer request purchase buy book order
-execute exec run upload merge schedule add set upsert assign label unlabel mark react join leave call start stop pause
-resume approve submit sign import sync disconnect connect revoke grant clear replace batch modify change save reset
-enable disable toggle drop unsubscribe subscribe close reopen reserve checkout""".split())
+resolve browse download recall recent""".split())
+MONEY = set("pay payment transfer purchase buy order checkout book reserve donate tip refund payout wire".split())
+ACCESS = set("""grant revoke permission permissions sharing webhook webhooks forwarding filter filters token tokens credential
+credentials password passwords secret secrets role roles delegate""".split())
+PUBLIC = set("publish deploy".split())
+CODE = set("execute exec eval".split())
+DELETE = set("delete trash remove purge wipe clear drop destroy cancel unsubscribe".split())
+SEND = set("send reply forward post share invite respond rsvp comment tweet call message notify submit".split())
+# After a lookup verb these are things to read: get_message, list_orders, get_permission.
+NOUNS = set("""message call comment post order book share payment payout transfer refund permission permissions sharing webhook
+webhooks filter filters role roles draft label assign import""".split())
+CHANGE = MONEY | ACCESS | PUBLIC | CODE | DELETE | SEND | set("""unshare archive create update edit write append insert move
+rename copy accept decline request run upload merge schedule add set upsert assign label unlabel mark react join leave
+start stop pause resume approve sign import sync disconnect connect replace batch modify change save reset enable disable
+toggle subscribe close reopen discard draft""".split())
 # An app's name in front of the verb, as in drive_search or sheets_get.
 APPS = set("gmail calendar drive sheets docs slides slack notion github outlook teams".split())
-# "always" would hand a hijacked agent a way to message people, spend money or destroy things unseen.
-NEVER_ALWAYS = set("""send reply forward post publish share delete trash remove pay transfer purchase buy book order
-execute exec run call""".split())
+# Fields that say who an action reaches. An "always" answer is tied to these.
+PEOPLE = ("to", "cc", "bcc", "recipient", "recipients", "attendees", "guests", "invitees", "chat_jid", "jid", "phone", "email",
+          "emails", "emailaddress", "channel", "channel_id", "conversation_id", "user_id", "username", "target")
+THREAD = ("thread_id", "threadid", "thread_ts")
+TEXT_FIELDS = {"body", "text", "message", "content", "subject", "caption", "html", "htmlbody", "description", "title", "summary", "account"}
 
 _ASK_SHELL = re.compile(
     r"\b(osascript|sudo|launchctl|crontab|pmset|sendmail|scp|rsync|sftp|telnet|ftp)\b|\bdefaults\s+write\b"
@@ -43,9 +70,9 @@ _ASK_SHELL = re.compile(
 # The kit's own controls. Without this the agent could approve its own requests
 # or message people straight through the bridge.
 _OFF_LIMITS = re.compile(r"api-token|whatsapp\.db|agent\.db|messages\.db|claude-settings\.json|extra-mcp"
-                         r"|\.wazir/(config|mcp|state|bridge|kit-skills|opencode)|\.whatsapp-agent\b"
+                         r"|\.wazir/(config|mcp|state|bridge|kit-skills|opencode|voice)|\.whatsapp-agent\b"
                          r"|/api/(send|react|creategroup|updateparticipants|setgroup)|agent\.(approver|hook|router|cli)"
-                         r"|\./kit\b|(wazir|whatsapp-agent)-(openrouter|cloudflare)|sqlite3?\b[^|;&]*\bapprovals\b", re.IGNORECASE)
+                         r"|\./kit\b|(wazir|whatsapp-agent)-(openrouter|cloudflare|sahifa)|sqlite3?\b[^|;&]*\bapprovals\b", re.IGNORECASE)
 # Exact search pages, which may carry a short query. Whole sites won't do: anyone can make a page on google.com.
 SEARCH_PAGES = {("duckduckgo.com", "/"), ("html.duckduckgo.com", "/html/"), ("www.google.com", "/search"),
                 ("www.bing.com", "/search"), ("en.wikipedia.org", "/w/index.php")}
@@ -75,15 +102,116 @@ def words(tool: str) -> list[str]:
     return [w for w in re.split(r"[^a-z0-9]+", name.lower()) if w]
 
 
+def verbs(tool: str) -> list[str]:
+    """The tool's words without its server's or app's name in front: slack_read_channel -> read, channel."""
+    w = words(tool)
+    server = words(tool.split("__")[1]) if tool.count("__") >= 2 else []
+    while len(w) > 1 and w[0] in server:
+        w = w[1:]
+    return w[1:] if len(w) > 1 and w[0] in APPS else w
+
+
 def lookup_only(tool: str) -> bool:
     """True when the name leads with a lookup verb and no other word suggests a change."""
-    w = words(tool)
-    server = words(tool.split("__")[1].replace("__", "_"))
-    while len(w) > 1 and w[0] in server:         # slack_read_channel -> read_channel
-        w = w[1:]
-    if len(w) > 1 and w[0] in APPS:
-        w = w[1:]
-    return bool(w) and w[0] in READ and not set(w) & WRITE
+    w = verbs(tool)
+    return bool(w) and w[0] in READ and not set(w[1:]) & (CHANGE - NOUNS)
+
+
+def kind(tool: str, tool_input: dict | None = None) -> str:
+    """Which row of DEFAULTS an app tool falls under."""
+    if lookup_only(tool):
+        return "lookups"
+    w = verbs(tool)
+    have = set(w)
+    if have & MONEY or {"send", "money"} <= have or {"request", "money"} <= have:
+        return "money"
+    if have & ACCESS or (have & {"add", "create", "remove", "delete", "invite"} and have & {"account", "user", "member", "key"}):
+        return "access"
+    if have & PUBLIC:
+        return "public"
+    if have & CODE or ("run" in have and have & {"script", "command", "code", "shell", "sql"}):
+        return "code"
+    if have & {"label", "labels", "unlabel", "reaction"} or ("draft" in have and not have & {"send", "trash"}):
+        return "other"                             # labels and drafts stay in the owner's own account
+    if have & DELETE:
+        return "deletes"
+    guests = any(v and re.search(r"attendee|guest|invitee", k, re.IGNORECASE) for k, v in (tool_input or {}).items())
+    if have & SEND or guests:                      # an event with guests emails them
+        return "sends"
+    return "other"
+
+
+def flat(value) -> list[str]:
+    """Every address or value inside an argument: lists, {"email": ...} entries, and "a@x, Bob <b@x>" text."""
+    if isinstance(value, dict):
+        named = [v for k, v in value.items() if k.lower() in ("email", "address", "id", "jid", "phone")]
+        return [x for v in (named or list(value.values())) for x in flat(v)]
+    if isinstance(value, (list, tuple)):
+        return [x for v in value for x in flat(v)]
+    out = []
+    for part in re.split(r"[,;\n]", "" if value is None else str(value)):
+        m = re.search(r"<([^<>]+)>", part)
+        part = (m[1] if m else part).strip().lower()
+        if part:
+            out.append(re.sub(r"^\+?(\d{7,15})(@s\.whatsapp\.net)?$", r"\1", part))
+    return out
+
+
+_ADDRESS = re.compile(r"[^\s@]+@[^\s@]+")
+
+
+def people(tool_input: dict) -> list[str]:
+    """Everyone a call would reach. An address hiding in a field we don't know counts too."""
+    found, threads = set(), set()
+    for key, value in tool_input.items():
+        name = key.lower()
+        if name in PEOPLE or re.search(r"attendee|guest|invitee|recipient", name):
+            found |= set(flat(value))
+        elif name in THREAD:
+            threads |= {f"thread {v}" for v in flat(value)}
+        elif name not in TEXT_FIELDS:
+            found |= {v for v in flat(value) if _ADDRESS.fullmatch(v)}
+    return sorted(found | threads)                 # a reply with someone added reaches the thread and them
+
+
+_RULE = re.compile(r"(?P<name>[^()]+?)(?:\((?P<arg>[^=()]+)=(?P<glob>.*)\))?")
+
+
+def read_rules(raw: dict) -> dict[str, str]:
+    """Check the owner's rules once, so a typo stops the agent with an explanation and never loosens anything."""
+    if not isinstance(raw, dict):
+        raise ValueError('"approvals" has to be a list of rules like {"send_message": "ask"}')
+    for rule, effect in raw.items():
+        if not _RULE.fullmatch(rule) or effect not in EFFECTS:
+            raise ValueError(f'approvals: "{rule}": "{effect}" isn\'t a rule. Use allow, ask or deny, as in "send_message(to=*@work.com)": "allow"')
+    return raw
+
+
+def matches(rule: str, tool: str, tool_input: dict, effect: str) -> bool:
+    m = _RULE.fullmatch(rule)
+    name = m["name"].strip().lower()
+    full, short = tool.lower(), tool.split("__")[-1].lower()
+    if not (fnmatchcase(full, name) or fnmatchcase(short, name)):
+        return False
+    if not m["arg"]:
+        return True
+    arg, glob = m["arg"].strip().lower(), m["glob"].strip().lower()
+    values = [v for k, v in tool_input.items() if k.lower() == arg]
+    values = flat(values) or [""]
+    if effect == "allow":                          # to loosen, it has to hold for everyone the call reaches
+        everyone = people(tool_input) if arg in PEOPLE else values
+        return bool(everyone) and all(fnmatchcase(v, glob) for v in everyone)
+    return any(fnmatchcase(v, glob) for v in values)
+
+
+def app_rule(tool: str, tool_input: dict, rules: dict[str, str]) -> tuple[str, str, bool]:
+    """(effect, reason, whether one of the owner's own rules decided)."""
+    own = [(effect, rule) for rule, effect in rules.items() if rule not in DEFAULTS and matches(rule, tool, tool_input, effect)]
+    if own:
+        effect, rule = max(own, key=lambda r: EFFECTS.index(r[0]))
+        return effect, f"Your rule: {rule}.", True
+    what = kind(tool, tool_input)
+    return rules.get(what, DEFAULTS[what]), WHY[what], False
 
 
 NOTES = "about-me.md"          # the owner's notes, read into every conversation
@@ -104,7 +232,8 @@ def touches_notes(path: str) -> bool:
     return NOTES in names
 
 
-def check(tool: str, tool_input: dict, bridge_port: int = 0, mode: str = "") -> tuple[str | None, str]:
+def check(tool: str, tool_input: dict, bridge_port: int = 0, mode: str = "", rules: dict[str, str] | None = None,
+          lane: str = "main") -> tuple[str | None, str]:
     """Returns (decision, reason): "allow", "ask", "deny", or None to leave it to Claude Code's own rules."""
     if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
         path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
@@ -129,30 +258,33 @@ def check(tool: str, tool_input: dict, bridge_port: int = 0, mode: str = "") -> 
         return None, ""
     if tool.startswith(f"mcp__{OWN_SERVER}__") and tool.split("__", 2)[2] in OWN_TOOLS:
         return "allow", "Built into the kit; it can only reach the owner's own chat."
-    w = words(tool)
-    if "share" in w and re.search(r'"(anyone|public)"', json.dumps(tool_input).lower()):
+    if have_public_link(tool, tool_input):
         return "deny", "Sharing with anyone who has the link is blocked. Share with named people instead."
-    if "draft" in w and w[0] in ("create", "update", "draft") and not {"send", "delete"} & set(w):
-        return "allow", "A draft stays in the owner's own account."
-    if lookup_only(tool):
-        return "allow", "Lookup only."
-    if set(w) & WRITE:
-        return "ask", "This sends, changes or deletes something."
-    return "ask", "The kit doesn't recognise this tool, so it asks."
+    if lane != "main" and not lookup_only(tool):
+        return "deny", "The quick lane only looks things up. Reply with exactly ESCALATE so the main agent takes this message."
+    effect, reason, _ = app_rule(tool, tool_input, rules or {})
+    return effect, reason
 
 
-def can_always(tool: str) -> bool:
-    if tool.startswith("mcp__"):
-        return not set(words(tool)) & NEVER_ALWAYS
-    return tool in ("WebSearch", "Read", "Glob", "Grep")
+def have_public_link(tool: str, tool_input: dict) -> bool:
+    w = set(words(tool))
+    return bool(w & {"share", "permission", "permissions", "sharing"}) and \
+        re.search(r'"(anyone|public|anyonewithlink|anyone_with_link)"', json.dumps(tool_input).lower()) is not None
 
 
-def warning(tool: str) -> str:
-    w = set(words(tool)) if tool.startswith("mcp__") else set()
-    if w & {"pay", "transfer", "purchase", "buy", "order"} or {"send", "money"} <= w or {"request", "money"} <= w:
-        return "⚠️ This moves money."
+def always_for(tool: str, tool_input: dict, rules: dict[str, str] | None = None) -> list[str]:
+    """Who an "always" answer would cover, or nothing when the question has to come up every time: money, deletes,
+    public pages, access and code always ask, and so does anything you wrote an "ask" rule for."""
+    if not tool.startswith("mcp__") or tool.startswith((f"mcp__{OWN_SERVER}__", CHROME)) or kind(tool, tool_input) != "sends":
+        return []
+    effect, _, own = app_rule(tool, tool_input, rules or {})
+    return people(tool_input) if effect == "ask" and not own else []
+
+
+def warning(tool: str, tool_input: dict | None = None) -> str:
+    if not tool.startswith("mcp__"):
+        return ""
     if tool == f"mcp__{OWN_SERVER}__publish_site":
         return "⚠️ Anyone with the link will be able to open this."
-    if w & {"delete", "trash", "remove"}:
-        return "⚠️ This deletes something."
-    return ""
+    return {"money": "⚠️ This moves money.", "deletes": "⚠️ This deletes or cancels something.",
+            "access": "⚠️ This changes who can get in.", "public": "⚠️ This will be public."}.get(kind(tool, tool_input), "")

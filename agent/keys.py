@@ -6,9 +6,10 @@ import os
 import subprocess
 import sys
 
-SERVICES = {"openrouter": "wazir-openrouter", "cloudflare": "wazir-cloudflare"}
+SERVICES = {"openrouter": "wazir-openrouter", "cloudflare": "wazir-cloudflare", "sahifa": "wazir-sahifa"}
 LEGACY = {"openrouter": "whatsapp-agent-openrouter", "cloudflare": "whatsapp-agent-cloudflare"}    # before the rename
-VARIABLES = {"openrouter": "OPENROUTER_API_KEY", "cloudflare": "CLOUDFLARE_API_TOKEN"}      # used off the Mac
+VARIABLES = {"openrouter": "OPENROUTER_API_KEY", "cloudflare": "CLOUDFLARE_API_TOKEN",
+             "sahifa": "WAZIR_SAHIFA_KEY"}      # used off the Mac
 
 
 def read(name: str) -> str:

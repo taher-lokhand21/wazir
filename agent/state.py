@@ -16,7 +16,17 @@ CREATE TABLE IF NOT EXISTS approvals (
   code TEXT PRIMARY KEY, task_id TEXT, tool TEXT, input_json TEXT,
   status TEXT NOT NULL DEFAULT 'pending', note TEXT DEFAULT '',
   created_at REAL, decided_at REAL);
-CREATE TABLE IF NOT EXISTS always_allow (tool TEXT PRIMARY KEY, added_at REAL);
+CREATE TABLE IF NOT EXISTS grants (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, tool TEXT NOT NULL, scope TEXT NOT NULL, added_at REAL, UNIQUE(tool, scope));
+CREATE TABLE IF NOT EXISTS schedules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, rule TEXT NOT NULL, task TEXT NOT NULL, next_at REAL, created_at REAL, last_at REAL);
+CREATE TABLE IF NOT EXISTS exchanges (id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL, said TEXT, replied TEXT);
+CREATE VIRTUAL TABLE IF NOT EXISTS exchanges_fts USING fts5(said, replied, content='exchanges', content_rowid='id',
+  tokenize="unicode61 remove_diacritics 2");
+CREATE TRIGGER IF NOT EXISTS exchanges_added AFTER INSERT ON exchanges BEGIN
+  INSERT INTO exchanges_fts(rowid, said, replied) VALUES (new.id, new.said, new.replied); END;
+CREATE TRIGGER IF NOT EXISTS exchanges_removed AFTER DELETE ON exchanges BEGIN
+  INSERT INTO exchanges_fts(exchanges_fts, rowid, said, replied) VALUES ('delete', old.id, old.said, old.replied); END;
 CREATE TABLE IF NOT EXISTS tasks (
   id INTEGER PRIMARY KEY AUTOINCREMENT, prompt TEXT, status TEXT,
   parent_session TEXT, session_id TEXT, pid INTEGER,
@@ -102,13 +112,62 @@ class State:
             c.execute("UPDATE approvals SET status='expired', decided_at=? WHERE task_id=? AND status='pending'",
                       (time.time(), task_id))
 
-    def add_always(self, tool: str) -> None:
+    # "always" answers: one tool, and who it may reach. A call needs every person it reaches to be covered.
+    def add_grant(self, tool: str, people: list[str]) -> None:
         with self._conn() as c:
-            c.execute("INSERT OR IGNORE INTO always_allow(tool, added_at) VALUES(?,?)", (tool, time.time()))
+            for person in people:
+                c.execute("INSERT OR IGNORE INTO grants(tool, scope, added_at) VALUES(?,?,?)", (tool, person, time.time()))
 
-    def is_always(self, tool: str) -> bool:
+    def granted(self, tool: str, people: list[str]) -> bool:
+        if not people:
+            return False
         with self._conn() as c:
-            return c.execute("SELECT 1 FROM always_allow WHERE tool=?", (tool,)).fetchone() is not None
+            have = {r["scope"] for r in c.execute("SELECT scope FROM grants WHERE tool=?", (tool,))}
+        return set(people) <= have
+
+    def grants(self) -> list[sqlite3.Row]:
+        with self._conn() as c:
+            return c.execute("SELECT * FROM grants ORDER BY id").fetchall()
+
+    def drop_grants(self, grant_id: int | None = None) -> int:
+        with self._conn() as c:
+            return c.execute("DELETE FROM grants" + (" WHERE id=?" if grant_id else ""), (grant_id,) if grant_id else ()).rowcount
+
+    # schedules
+    def add_schedule(self, rule: str, task: str, next_at: float) -> int:
+        with self._conn() as c:
+            return int(c.execute("INSERT INTO schedules(rule, task, next_at, created_at) VALUES(?,?,?,?)",
+                                 (rule, task, next_at, time.time())).lastrowid)
+
+    def schedules(self) -> list[sqlite3.Row]:
+        with self._conn() as c:
+            return c.execute("SELECT * FROM schedules ORDER BY next_at").fetchall()
+
+    def move_schedule(self, schedule_id: int, next_at: float | None, last_at: float) -> None:
+        with self._conn() as c:
+            if next_at is None:
+                c.execute("DELETE FROM schedules WHERE id=?", (schedule_id,))
+            else:
+                c.execute("UPDATE schedules SET next_at=?, last_at=? WHERE id=?", (next_at, last_at, schedule_id))
+
+    def drop_schedule(self, schedule_id: int) -> bool:
+        with self._conn() as c:
+            return c.execute("DELETE FROM schedules WHERE id=?", (schedule_id,)).rowcount == 1
+
+    # past conversations
+    def remember(self, said: str, replied: str, at: float) -> None:
+        with self._conn() as c:
+            c.execute("INSERT INTO exchanges(at, said, replied) VALUES(?,?,?)", (at, said[:8000], replied[:8000]))
+
+    def recall(self, query: str = "", limit: int = 8, since: float = 0) -> list[sqlite3.Row]:
+        """Past exchanges: best matches for the words, or the latest ones without any."""
+        words = [w for w in "".join(ch if ch.isalnum() else " " for ch in query).split() if len(w) > 1][:12]
+        with self._conn() as c:
+            if not words:
+                return c.execute("SELECT * FROM exchanges WHERE at>=? ORDER BY at DESC LIMIT ?", (since, limit)).fetchall()
+            match = " OR ".join(f'"{w}"*' for w in words)            # quoted, so nothing in it is FTS syntax
+            return c.execute("SELECT e.* FROM exchanges_fts f JOIN exchanges e ON e.id=f.rowid WHERE exchanges_fts MATCH ? "
+                             "AND e.at>=? ORDER BY bm25(exchanges_fts) LIMIT ?", (match, since, limit)).fetchall()
 
     # tasks
     def new_task(self, prompt: str) -> int:

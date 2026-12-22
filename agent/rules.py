@@ -14,7 +14,7 @@ _APPROVAL = re.compile(
 _BARE_APPROVAL = re.compile(r"^\s*(y|yes|ok|approve|n|no|deny|always)\s*[.!]*\s*$", re.IGNORECASE)
 _DECISION = {"y": "allow", "yes": "allow", "ok": "allow", "approve": "allow",
              "n": "deny", "no": "deny", "deny": "deny", "always": "always"}
-CONTROL = {"/new", "/reset", "/status", "/stop", "/help"}
+CONTROL = {"/new", "/reset", "/status", "/stop", "/help", "/schedules", "/approvals"}
 
 
 def is_command(msg: Msg, self_jids: frozenset[str]) -> bool:
@@ -39,7 +39,7 @@ def parse(text: str, pending_codes: list[str]) -> Intent:
     stripped = text.strip()
     first = stripped.split(maxsplit=1)
     if first and first[0].lower() in CONTROL:
-        return Intent("control", command=first[0].lower())
+        return Intent("control", text=first[1].strip() if len(first) > 1 else "", command=first[0].lower())
     pending = {c.upper() for c in pending_codes}
     m = _APPROVAL.match(stripped)
     if m and pending:

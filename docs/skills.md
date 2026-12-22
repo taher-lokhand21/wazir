@@ -64,6 +64,6 @@ claude mcp add --scope user notes -- /path/to/notes-server
 ./kit restart
 ```
 
-`./kit tools import` on its own lists what's available. The same safety rule applies: a tool whose name says it only looks something up runs by itself, and everything else asks you.
+`./kit tools import` on its own lists what's available. The [same rules](approvals.md) apply: lookups and everyday changes run by themselves, and anything that sends, deletes, pays, publishes or changes access asks you. The kit goes by the tool's name, so for one you're unsure of, run `./kit approvals "TOOL_NAME" ask`.
 
 Tools run as ordinary programs with your account's access, outside the agent's sandbox. Add ones from people you trust.

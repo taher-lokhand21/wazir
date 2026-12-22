@@ -271,21 +271,25 @@ def test_no_carries_the_reason_and_a_send_never_becomes_always(local, state, rea
     fake.ask("per_2", "gmail-mcp_send_draft", {"draft_id": "d2"})
     r.poll_once()
     reader.add(f"always {state.pending_codes()[0]}")
-    r.poll_once()
-    assert fake.replies[-1] == ("per_2", {"decision": "once"}) and not state.is_always("mcp__gmail-mcp__send_draft")
+    r.poll_once()                                    # only a draft number: nobody to tie an "always" to
+    assert fake.replies[-1] == ("per_2", {"decision": "once"}) and state.grants() == []
 
 
 def test_always_is_kept_by_the_kit_not_by_opencode(local, state, reader, sender):
     r, fake, clock, _ = build(local, state, reader, sender)
-    reader.add("label these")
+    reader.add("text Mary")
     r.poll_once()
-    fake.ask("per_1", "gmail-mcp_apply_label", {"label": "Receipts"})
+    mary = {"recipient": "15550000001", "message": "hi"}
+    fake.ask("per_1", "whatsapp_send_message", mary)
     r.poll_once()
     reader.add(f"always {state.pending_codes()[0]}")
     r.poll_once()
-    fake.ask("per_2", "gmail-mcp_apply_label", {"label": "Travel"})
+    fake.ask("per_2", "whatsapp_send_message", mary | {"message": "and bye"})
     r.poll_once()
     assert fake.replies == [("per_1", {"decision": "once"}), ("per_2", {"decision": "once"})]
+    fake.ask("per_3", "whatsapp_send_message", mary | {"recipient": "15550000002"})
+    r.poll_once()
+    assert len(fake.replies) == 2 and len(state.pending_codes()) == 1
 
 
 def test_the_kits_own_controls_are_refused(local, state, reader, sender):
@@ -445,7 +449,7 @@ def test_the_local_prompt_is_short_and_has_no_shell_or_toolsearch(local):
 def test_decide_fails_closed(tmp_path):
     keys = server_keys(SERVERS)
     assert decide({"action": "mystery", "metadata": {"input": {}}}, keys, 9, tmp_path)[0] == "deny"
-    assert decide({"action": "gmail-mcp_frobnicate", "metadata": {"input": {}}}, keys, 9, tmp_path)[0] == "ask"
+    assert decide({"action": "gmail-mcp_send_blast", "metadata": {"input": {}}}, keys, 9, tmp_path)[0] == "ask"
     assert decide({"action": "read", "resources": []}, keys, 9, tmp_path)[0] == "deny"
     # OpenCode's own worktree_remove asks as an "edit" with no file list; it is refused inside the folder too
     assert decide({"action": "edit", "resources": [str(tmp_path)], "metadata": None}, keys, 9, tmp_path)[0] == "deny"

@@ -3,7 +3,8 @@
 **Stays on your Mac,** in `~/.wazir`, readable only by your user:
 - A copy of your WhatsApp messages from the day you link it, plus the history your phone hands over. This is a normal database file. Turn on FileVault if the Mac could be stolen.
 - The WhatsApp session. Anyone who copies this file can act as you on WhatsApp, so don't back it up anywhere shared.
-- Your notes, settings and logs.
+- Your notes, settings and logs, and what you and the agent said to each other, so it can look back.
+- Your voice notes. They're turned into text on the Mac, and only the text goes further.
 
 **Leaves your Mac** when you ask for something: your message, and whatever the agent reads to answer it.
 
@@ -13,15 +14,18 @@
 | OpenRouter | OpenRouter, then whichever company hosts the model. You can require hosts that don't store prompts |
 | A model on your Mac ([local](local.md)) | Nowhere. Only what the tools themselves fetch, such as a web page |
 
+If you connect [Al-Ishraaq](deen.md), it gets the Deen questions you ask, and doesn't log them.
+
 This project has no server and collects nothing.
 
 Remember that your chats include other people's messages. If a conversation shouldn't go to an AI company, don't ask the agent about it.
 
 ## What protects you
 
-- **Nothing goes out without a "y".** The check sits outside the AI, in [policy.py](../agent/policy.py), so the AI can't talk itself past it. If the check breaks, the action is blocked.
+- **Nothing goes to other people without a "y",** unless you said "always" for them or [wrote a rule](approvals.md). Deleting, paying, publishing and changing access ask too. The check sits outside the AI, in [policy.py](../agent/policy.py), so the AI can't talk itself past it. If the check breaks, the action is blocked.
 - **You see everything you approve.** Every field of the request is shown, and it says so if a long one was cut.
-- **"Always" is limited.** You can stop it asking about, say, calendar changes. It will always ask before sending messages, spending money, deleting or running risky commands.
+- **"Always" is narrow.** It covers one tool and the exact people in that request. It's never offered for deleting, paying, publishing, access or code.
+- **You hear about every timer.** The kit itself tells you when a scheduled job is added, so a trick email can't slip one in quietly.
 - **It only obeys your phone.** Orders typed on any other linked device are ignored, and you get a warning.
 - **On [the local model](local.md) there is no shell at all,** and the kit checks every file it reads.
 - **Its shell runs in a macOS sandbox.** Commands can only write inside the agent's work folder. They can't read your SSH keys, passwords, Chrome data or the kit's own secrets, and they can't touch its settings, approvals or the WhatsApp database. macOS enforces this, whatever the command says.
@@ -33,6 +37,8 @@ Remember that your chats include other people's messages. If a conversation shou
 
 - **A clever trick could still leak something.** The agent can open web pages by itself, and a web address can carry a little information. On a Claude plan, Anthropic's safety check looks at each one. On the others, plain addresses open and anything with extra data in it waits for your "y". Neither is perfect.
 - **It can read most other files on the Mac,** so it can find the PDF you asked for. On a shared or work Mac, give the agent its own macOS user.
+- **Everyday changes don't ask.** A trick email could get it to add a calendar entry or edit a document of yours. If that worries you: `./kit approvals other ask`.
+- **The kit goes by a tool's name.** A tool with a misleading name could be put in the wrong group. Run `./kit approvals "TOOL_NAME" ask` for any you're unsure of.
 - **Extra tools aren't sandboxed.** A tool you add with `./kit tools` runs as a normal program on the Mac.
 - **Chrome isn't sandboxed.** If you turn it on, the agent can do what a person at that browser could.
 - **A "y" is a "y".** If you approve a bad message, it's sent.

@@ -14,7 +14,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from . import brains, doctor, keys, local, publish, setup, skills
+from . import brains, doctor, keys, local, policy, publish, sahifa, setup, skills, voice
 from .bridge import BridgeSender
 from .config import REPO, Config, home, load_config, load_raw, save_raw, write_private
 from .pair import Page, linked_account
@@ -97,6 +97,8 @@ def cmd_install(args) -> int:
         raw.update(model=brains.DEFAULT_MODELS[provider], effort="medium", quick_lane=False)
     if args.model:
         raw["model"] = args.model
+    if args.bohra is not None:
+        raw["bohra"] = args.bohra
     save_raw(raw)
     cfg = load_config()
     setup.write_runtime_files(cfg)
@@ -105,12 +107,27 @@ def cmd_install(args) -> int:
     if provider == "local":
         start_local(cfg)
     say(f"✅ WhatsApp bridge: {setup.install_bridge(cfg)}")
+    if args.voice:
+        prepare_voice(cfg)
     if linked_account(cfg.paths.session_db) and cfg.reply_to:
         start(cfg)
         say("✅ Running.")
     else:
         say("Next: ./kit pair")
     return 0
+
+
+def prepare_voice(cfg: Config) -> None:
+    """Voice notes are worth having from the first day, and never worth stopping an install for."""
+    ears = voice.Listener(cfg)
+    if not cfg.voice_model or ears.ready():
+        return
+    say("Downloading what it needs to understand voice notes (1.6 GB, once). They're turned into text on this Mac...")
+    try:
+        ears.prepare()
+        say("✅ Voice notes.")
+    except (voice.VoiceError, OSError) as e:
+        say(f"⚠️  Voice notes aren't ready ({e}). It tries again when you send the first one.")
 
 
 def start(cfg: Config) -> None:
@@ -230,7 +247,8 @@ def hello(cfg: Config) -> int:
     sender = BridgeSender(cfg.bridge_url, cfg.reply_to, token_file=cfg.paths.token)
     ok = sender.send(f"Salaam {cfg.owner}, I'm Wazir, and I'm up. Text me here like you would a person.\n\n"
                      "Try: *what's on my calendar tomorrow?*\n\n"
-                     "I look things up on my own. Before I send, change or delete anything, I ask you here first. "
+                     "I look things up and handle small changes on my own. Before anything goes to someone else, or gets deleted or paid "
+                     "for, I ask you here first. You can also send me a voice note. "
                      "Send */help* for the rest.")
     say("✅ Sent you a WhatsApp message. Open your own chat (\"Message yourself\") and reply to it." if ok else
         "❌ Couldn't send. Run ./kit doctor.")
@@ -265,7 +283,8 @@ def cmd_brain(args) -> int:
     raw = load_raw()
     if not raw:
         sys.exit("Run ./kit install first.")
-    args.name = args.port = args.chrome = None
+    args.name = args.port = args.chrome = args.bohra = None
+    args.voice = False
     code = cmd_install(args)
     if args.brain == "openrouter" and not doctor.key_saved("openrouter"):
         say("Next: ./kit key openrouter")
@@ -313,6 +332,68 @@ def cmd_key(args) -> int:
     ok = keys.save(args.name, secret)
     say("✅ Saved in Keychain. Run ./kit restart" if ok else "❌ Keychain didn't take it. Try again.")
     return 0 if ok else 1
+
+
+def cmd_sahifa(args) -> int:
+    """Let Wazir ask the Sahifa on Al-Ishraaq, with the owner's own sign-in."""
+    if args.off:
+        keys.forget("sahifa")
+        say(f"This Mac's key is deleted. To cancel it on Al-Ishraaq too: {load_config().sahifa_url}/connect/wazir")
+        return 0
+    need_mac()
+    need_screen("Signing in to Al-Ishraaq")
+    if not load_raw():
+        sys.exit("Run ./kit install first.")
+    cfg = load_config()
+    if not sahifa.switched_on(cfg):
+        say("Al-Ishraaq isn't taking questions from Wazir right now, or can't be reached. Try again another day.")
+        return 1
+    say("Opening Al-Ishraaq. Sign in with your ITS number if it asks, then press Allow.")
+    try:
+        key = sahifa.connect(cfg, lambda url: subprocess.run(["/usr/bin/open", url]))
+    except sahifa.SahifaError as e:
+        say(f"❌ {e}")
+        return 1
+    if not keys.save("sahifa", key):
+        say("❌ Keychain didn't take the key. Try again.")
+        return 1
+    say("✅ Connected. Text it a question, such as: what are the qasar rules?")
+    return 0
+
+
+SAMPLES = {"lookups": "look things up", "other": "add events, save drafts, tidy labels and other everyday changes",
+           "sends": "send, reply, invite or share", "deletes": "delete or cancel", "money": "pay, order or book",
+           "public": "publish", "access": "change passwords, permissions or forwarding", "code": "run code in an app"}
+SAYS = {"allow": "just does it", "ask": "asks you", "deny": "never"}
+
+
+def cmd_approvals(args) -> int:
+    """Show or change what Wazir does by itself, what it asks about, and what it never does."""
+    raw = load_raw()
+    if not raw:
+        sys.exit("Run ./kit install first.")
+    rules = dict(raw.get("approvals", {}))
+    if args.rule and (args.off or args.effect):
+        if args.off:
+            if rules.pop(args.rule, None) is None:
+                say(f"There's no rule called {args.rule}.")
+                return 1
+        else:
+            rules[args.rule] = args.effect
+        policy.read_rules(rules)
+        raw["approvals"] = rules
+        save_raw(raw)
+        say("Saved. Run ./kit restart")
+    elif args.rule:
+        say('Say what it should do: ./kit approvals "' + args.rule + '" allow, ask or deny (or --off to drop the rule)')
+        return 1
+    for name, what in SAMPLES.items():
+        say(f"{SAYS[rules.get(name, policy.DEFAULTS[name])]:13} {what}  ({name})")
+    own = {k: v for k, v in rules.items() if k not in policy.DEFAULTS}
+    for rule, effect in own.items():
+        say(f"{SAYS[effect]:13} {rule}  (your rule)")
+    say("\nHow to change these: docs/approvals.md. Answers of \"always\" you gave on WhatsApp: text it /approvals")
+    return 0
 
 
 def cmd_skills(args) -> int:
@@ -550,6 +631,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--model", help="a specific model name")
     s.add_argument("--chrome", action=argparse.BooleanOptionalAction, help="let it use Chrome")
     s.add_argument("--port", type=int, help="bridge port, if 8080 is taken")
+    s.add_argument("--voice", action=argparse.BooleanOptionalAction, default=True, help="download the voice-note model now (default)")
+    s.add_argument("--bohra", action=argparse.BooleanOptionalAction, help="Misri dates and Deen questions from the Sahifa (default: on)")
     s = add("pair", cmd_pair, "link WhatsApp by scanning a code, then say hello")
     s.add_argument("--no-open", action="store_true", help="print the page address instead of opening it")
     s.add_argument("--wait", type=int, default=540, help="seconds to wait for the scan")
@@ -566,8 +649,14 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--model")
     s.add_argument("--plan", choices=sorted(brains.PLANS))
     s = add("key", cmd_key, "save a key in Keychain: openrouter, or cloudflare for publishing pages")
-    s.add_argument("name", choices=sorted(keys.SERVICES))
+    s.add_argument("name", choices=["cloudflare", "openrouter"])
     s.add_argument("--account", help="which Cloudflare account, if the token sees several")
+    add("sahifa", cmd_sahifa, "answer Deen questions from the Sahifa, with your Al-Ishraaq sign-in").add_argument(
+        "--off", action="store_true", help="disconnect it")
+    s = add("approvals", cmd_approvals, "see or change what it does by itself and what it asks about")
+    s.add_argument("rule", nargs="?", help='a kind of action, or a tool: sends, "send_message(to=*@work.com)"')
+    s.add_argument("effect", nargs="?", choices=list(policy.EFFECTS))
+    s.add_argument("--off", action="store_true", help="drop this rule")
     s = add("skills", cmd_skills, "add, list or remove skills")
     s.add_argument("action", nargs="?", choices=["list", "add", "remove"], default="list")
     s.add_argument("items", nargs="*")

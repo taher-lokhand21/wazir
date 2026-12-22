@@ -233,12 +233,20 @@ def test_approval_reply_resolves_and_does_not_reach_claude(cfg, state, reader, s
     assert spawned == []
 
 
-def test_always_remembers_the_tool(cfg, state, reader, sender):
+def test_always_remembers_the_person_and_can_be_undone(cfg, state, reader, sender):
     r, _, _ = make(cfg, state, reader, sender)
-    code = state.create_approval("1", "mcp__claude_ai_Google_Calendar__update_event", {})
+    tool = "mcp__whatsapp__send_message"
+    code = state.create_approval("1", tool, {"recipient": "15550000001", "message": "hi"})
     reader.add(f"always {code}")
     r.poll_once()
-    assert state.is_always("mcp__claude_ai_Google_Calendar__update_event")
+    assert state.granted(tool, ["15550000001"]) and not state.granted(tool, ["15550000002"])
+    assert "15550000001" in sender.sent[-1]
+    reader.add("/approvals")
+    r.poll_once()
+    assert "send message (whatsapp): 15550000001" in sender.sent[-1]
+    reader.add("/approvals off")
+    r.poll_once()
+    assert not state.granted(tool, ["15550000001"])
 
 
 def test_media_message_includes_downloaded_path(cfg, state, reader, sender):
@@ -284,14 +292,12 @@ def test_restart_expires_orphaned_approvals(cfg, state, reader, sender):
     assert state.approval(code)["status"] == "expired"
 
 
-def test_always_is_refused_for_sending(cfg, state, reader, sender):
+def test_always_is_refused_for_money(cfg, state, reader, sender):
     r, _, _ = make(cfg, state, reader, sender)
-    code = state.create_approval("1", "mcp__whatsapp__send_message", {})
+    code = state.create_approval("1", "mcp__bank__pay_bill", {"to": "x"})
     reader.add(f"always {code}")
     r.poll_once()
-    assert state.approval(code)["status"] == "allow"
-    assert not state.is_always("mcp__whatsapp__send_message")
-    assert "keep asking" in sender.sent[-1]
+    assert state.approval(code)["status"] == "allow" and state.grants() == [] and "keep asking" in sender.sent[-1]
 
 
 def test_every_message_carries_its_date(cfg, state, reader, sender):

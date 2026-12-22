@@ -12,11 +12,26 @@ Don't put passwords, card numbers or ID numbers here.
 """
 
 
+COMMUNITY = """
+## Deen questions, and the community
+
+{owner} is Dawoodi Bohra. The Misri date is on each message, worked out by the kit; the day turns at Maghrib, so an evening message may belong to the next one. Use it for miqaats, and don't work out Misri dates in your head.
+
+For any question about Deen or fiqh (namaz, qasar, wuzu, roza, nikah, janaza, what's halal), call ask_sahifa with the question as {owner} asked it. It sends the Sahifa's own passages and links straight to {owner}. Then reply with one short line at most.
+
+Never give a ruling from your own knowledge, reword one, or fill in what the passages leave out. If nothing was found, or the case is a particular one, say {owner}'s Aamil Saheb can answer it. Don't write out a dua, an ayat or a hadith from memory; say where to read it.
+"""
+
+COMMUNITY_SHORT = """
+{owner} is Dawoodi Bohra. For any question about Deen (namaz, qasar, wuzu, roza, nikah, halal), call ask_sahifa. It sends the Sahifa's own words to {owner}. Then reply with one short line. Never give a ruling yourself, and never write a dua or ayat from memory: say the Aamil Saheb can answer.
+"""
+
+
 def tools_text(cfg: Config) -> str:
     b = brain(cfg)
     if b.name == "local":
         return local_tools_text(cfg)
-    lines = ["- WhatsApp: read any chat, and write to people once approved.",
+    lines = ["- WhatsApp: read any chat, and write to people. The kit asks " + cfg.owner + " first.",
              "- This computer: files and the shell. Your working folder is yours to write in."]
     if b.connectors:
         lines.append(f"- Apps {cfg.owner} connected at claude.ai, such as Gmail, Google Calendar and Google Drive.")
@@ -34,9 +49,9 @@ def tools_text(cfg: Config) -> str:
 def local_tools_text(cfg: Config) -> str:
     from .setup import mcp_config
     servers = mcp_config(cfg)["mcpServers"]
-    lines = ["- WhatsApp: search contacts, read chats, and send messages once approved."]
+    lines = ["- WhatsApp: search contacts, read chats, and send messages; the kit asks first."]
     if any(name.startswith("gmail") for name in servers):
-        lines.append("- Email: search and read every connected inbox, write drafts, and send once approved.")
+        lines.append("- Email: search and read every connected inbox, write drafts, and send; the kit asks first.")
     lines.append("- Files in your working folder: read them, and change them once approved.")
     lines.append("- Web pages: fetch one by its address. There is no web search.")
     if cfg.cloudflare_account:
@@ -50,7 +65,8 @@ def main_prompt(cfg: Config) -> str:
     name = "local.md" if brain(cfg).name == "local" else "main.md"
     text = (REPO / "prompts" / name).read_text()
     # Fill about_me last: it's free text and may itself contain braces.
-    return text.replace("{owner}", cfg.owner).replace("{tools}", tools_text(cfg)).replace("{about_me}", about[:8000])
+    community = "" if not cfg.bohra else COMMUNITY_SHORT if name == "local.md" else COMMUNITY
+    return text.replace("{community}", community).replace("{owner}", cfg.owner).replace("{tools}", tools_text(cfg)).replace("{about_me}", about[:8000])
 
 
 def fast_prompt(cfg: Config) -> str:

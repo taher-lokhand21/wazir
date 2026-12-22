@@ -27,7 +27,7 @@ jobs:
           curl -fsSL https://claude.ai/install.sh | bash
           export PATH="$HOME/.local/bin:$PATH"
           cp -R . "$HOME/wazir" && cd "$HOME/wazir"
-          ./kit install --name CI --plan pro
+          ./kit install --name CI --plan pro --no-voice
           ./kit pair --no-open --wait 25 || true
           test -s ~/.wazir/bridge/store/qr.png && echo "The bridge reached WhatsApp and got a pairing code"
           ./kit doctor || true

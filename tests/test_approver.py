@@ -44,12 +44,15 @@ def test_undeliverable_request_means_no(cfg, state, sender):
     assert out["behavior"] == "deny" and "could not be delivered" in out["message"]
 
 
-def test_always_skips_the_question_only_where_allowed(cfg, state, sender):
-    state.add_always("mcp__claude_ai_Google_Calendar__update_event")
-    state.add_always(SEND)                        # even if it got into the table somehow
-    assert decide(cfg, state, sender, "mcp__claude_ai_Google_Calendar__update_event", {}, "3")["behavior"] == "allow"
-    assert sender.sent == []
-    assert answer(cfg, state, sender, SEND, {}, "deny")["behavior"] == "deny" and len(sender.sent) == 1
+def test_always_skips_the_question_for_the_same_person_only(cfg, state, sender):
+    state.add_grant(SEND, ["mary@example.invalid"])
+    assert decide(cfg, state, sender, SEND, {"to": "Mary <mary@example.invalid>"}, "3")["behavior"] == "allow" and sender.sent == []
+    for other in ({"to": "bob@example.invalid"}, {"to": "mary@example.invalid", "bcc": "bob@example.invalid"}, {}):
+        assert answer(cfg, state, sender, SEND, other, "deny")["behavior"] == "deny"
+    assert len(sender.sent) == 3
+    trash = "mcp__claude_ai_Gmail__trash_thread"
+    state.add_grant(trash, ["mary@example.invalid"])          # even if it got into the table somehow
+    assert answer(cfg, state, sender, trash, {"to": "mary@example.invalid"}, "deny")["behavior"] == "deny"
 
 
 def test_blocked_actions_are_not_even_asked(cfg, state, sender):
@@ -65,7 +68,8 @@ def test_request_shows_every_field_and_admits_what_it_cut():
 
 def test_always_is_only_offered_where_it_works():
     assert "always ABCD" not in request_text("ABCD", SEND, {})
-    assert "always ABCD" in request_text("ABCD", "mcp__claude_ai_Google_Calendar__create_event", {})
+    assert "always ABCD* to stop asking when it goes to mary@example.invalid" in request_text("ABCD", SEND, {"to": "mary@example.invalid"})
+    assert "always" not in request_text("ABCD", "mcp__bank__pay_bill", {"to": "mary@example.invalid"})
     assert friendly_tool("Bash") == "run a command on this computer"
 
 
@@ -74,4 +78,3 @@ def test_sending_a_draft_shows_the_whole_email():
         "account": "me@example.invalid", "draft_id": "r-702", "to": "mary@example.invalid", "subject": "Friday",
         "body": "See you at noon.", "attachments": "menu.pdf"})
     assert all(x in text for x in ("send draft (gmail-mcp)", "to: mary@example.invalid", "subject: Friday", "See you at noon.", "menu.pdf"))
-    assert "always" not in text
