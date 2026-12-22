@@ -22,14 +22,14 @@ from . import policy
 from .config import REPO, Config, write_private
 from .prompts import ABOUT_ME_TEMPLATE
 
-BRIDGE_VERSION = "v0.1.1"
+BRIDGE_VERSION = "v0.1.2"
 BRIDGE_REPO = "https://github.com/taher-lokhand21/whatsapp-mcp"
 # Pinned: a download that doesn't match is refused, even if the release is changed later.
 BRIDGE_SHA256 = {
-    "whatsapp-bridge-darwin-arm64.tar.gz": "79adbf9517ee4e51a75608b774c72d36ed52624cc3a9107046658dcbd1b5b7b9",
-    "whatsapp-bridge-darwin-amd64.tar.gz": "52851086cc3db1fdd2e0f15a2bff11cb98438c9199465e114b605e5a4d65277f",
+    "whatsapp-bridge-darwin-arm64.tar.gz": "856c97614b09f784339c0aca3a4e5b12f6fe0e6239872116501d6490bf82d808",
+    "whatsapp-bridge-darwin-amd64.tar.gz": "34afb306134a323b96b81eb5ac770e9390eebe9735dd7a4cac4476f708a7df49",
     f"whatsapp-mcp-{BRIDGE_VERSION}-source-with-deps.tar.gz":
-        "1000b40cdb9190b36f9b91cfc8d4857b2ca86fe125ef5f249163958af60ee1f0",
+        "d1e10b5857468ae405d62d5d6053ddb7ebc4d2ac4dbc6a717acc44ff8124b20f",
 }
 LABEL = os.environ.get("WAZIR_LABEL", "com.wazir")
 JOBS = ("ollama", "bridge", "router")        # every job the kit can run; jobs(cfg) says which this setup uses
