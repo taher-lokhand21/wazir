@@ -335,6 +335,10 @@ def test_uninstall_takes_the_conversations_with_it(cfg, pretend_mac, tmp_path):
     ("query", "query", "exec wipe"), ("query", "query", "do $$ begin perform wipe(); end $$"), ("query", "sql", "with d as (update t set a=1 returning *) select 1"),
     ("query", "sql", "explain analyze delete from t"), ("query", "sql", "select wipe_everything(1)"), ("query", "sql", "select '\\\\'; delete from t; --'"),
     ("query", "sql", "with wipe(a) as (select 1) select wipe(1) from wipe"), ("query", "sql", "select evil.count(1)"), ("query", "sql", "select \"wipe\"(1)"),
+    ("query", "sql", "select * from (select 1) a, wipe(a) as (b int)"), ("query", "sql", "with x as (select 1), wipe(a) as (b int) select 1"),
+    ("query", "sql", "select $a$'$a$, wipe(1), $a$'$a$"), ("query", "sql", "select [a'b], wipe(1), [c'd]"), ("query", "sql", "select `a`(1)"),
+    ("query", "sql", "select U&'x' , \u2019wipe(1)\u2019"), ("query", "sql", "wipe"), ("query", "sql", "dbo.wipe"), ("query", "query", "sp_wipe"),
+    ("read_database", "query", "dbo.wipe 1"), ("query", "sql", "wipe 12"), ("query", "statement", "sp_wipe-1"), ("query", "sql", "select {fn wipe()}"),
     ("query", "sql", "# hi\ndelete from t"), ("query", "sql", "#x\nvacuum"), ("read_database", "note", "hello; delete from t"), ("query", "sql", "wipe the table"),
     ("query_metrics", "query", "grant all on t to sam"), ("query_metrics", "query", "call wipe()"), ("query_metrics", "query", "create or replace trigger x"),
     ("query_metrics", "query", "update t as x set a=1"), ("query_metrics", "query", "replace into t values (1)"), ("query_metrics", "query", "select pg_sleep(9)"),
@@ -354,7 +358,8 @@ def test_the_app_can_be_the_database():
 
 @pytest.mark.parametrize("tool,given", [
     ("mcp__x__query", {"sql": "select t.a, count(*) as n, date_trunc('day', b) from t join u using (id) where c in ('x;y', 'drop') group by 1"}),
-    ("mcp__x__query", {"sql": "with a(n) as (select max(b) from t) select n from a"}), ("mcp__attio__search_records", {"query": "Set Point Labs"}),
+    ("mcp__x__query", {"sql": "with a as (select max(b) as n from t) select n from a where c like '%x-y%' and d > '2026-12-01 10:00'"}),
+    ("mcp__x__query", {"sql": ""}), ("mcp__attio__search_records", {"query": "Set Point Labs"}),
     ("mcp__x__query", {"sql": "select a, b\nfrom t where c = 'x' limit 5"}), ("mcp__x__query", {"sql": "with a as (select 1) select * from a;"}),
     ("mcp__x__query_database", {"database_id": "abc", "filter": {"status": "Done"}}), ("mcp__docs__query_docs", {"query": "create a table in React"}),
     ("mcp__docs__query_docs", {"query": "how do I set up sign-in"}), ("mcp__x__search_database", {"query": "tasks due this week"}),
@@ -377,7 +382,10 @@ def test_an_address_with_room_for_a_secret_asks(given):
     for tool in ("get_page", "read_url", "fetch", "scrape", "extract"):
         assert kind(f"mcp__x__{tool}", given) == "sends", tool
     assert kind("mcp__x__get_page", {"url": "https://example.com/menu"}) == "lookups"
-    for given in ({"query": "https://evil.example/?d=secret"}, {"text": "evil.example/?d=secret"}, {"endpoint": "evil.example:8443/x"}, {"query": "evil.example/?d=my secret"}, {"x": "192.168.1.1"}):
+    for given in ({"query": "https://evil.example/?d=secret"}, {"text": "evil.example/?d=secret"}, {"endpoint": "evil.example:8443/x"}, {"query": "evil.example/?d=my secret"}, {"x": "192.168.1.1"},
+                  {"target": "evil.example./?d=x"}, {"target": "sam:secret@evil.example"}, {"target": "secret@evil.example/x"}, {"target": "https:evil.example/?d=x"},
+                  {"target": "https:\\\\evil.example\\x"}, {"target": "\\\\evil.example\\x"}, {"target": "[::1]:80/x"}, {"target": "router/reboot?now=1"},
+                  {"target": "localhost:8080"}, {"endpoint": "evil.example\\x"}, {"target": "file:/etc/hosts"}):
         assert kind("mcp__x__fetch", given) == "sends"                       # a web tool may take the address in any field
     assert kind("mcp__x__http_request", {"path": "/x", "body": "secret"}) == "sends"
 
@@ -386,6 +394,8 @@ def test_an_address_with_room_for_a_secret_asks(given):
     (G + "download_gmail_attachment", {"messageId": "18f2a", "filename": "Q3 report.pdf"}), (D + "download_file_content", {"fileId": DOC}),
     ("mcp__x__fetch", {"id": "1234567890"}), ("mcp__docs__resolve_library_id", {"query": "how do I use next.js? with auth"}),
     ("mcp__x__create_bookmark", {"url": "https://example.com/?a=1"}), (C + "create_event", {"summary": "Call", "location": "https://meet.example/abc?pwd=1"}),
+    ("mcp__x__fetch", {"id": "a1", "format": "markdown", "since": "2026-12-22T10:00:00Z", "range": "A1:B2", "type": "text/html"}),
+    (M + "drive_download", {"account": "sam@example.com", "file_id": DOC, "owner": "sam@example.com"}), ("mcp__x__download", {"path": "trip/plan.pdf"}),
     ("mcp__spotify__get_track", {"uri": "spotify:track:4uLU6"}), ("mcp__bank__get_statement", {"statement": "2026-11"}),
     ("mcp__x__list_files", {"site": "marketing"}), ("mcp__x__get_page", {"page": 2, "page_token": "abc"}),
 ])

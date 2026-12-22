@@ -154,18 +154,18 @@ _SQL_IN_WORDS = re.compile(
     r"(drop|alter|create)\s+((or|replace|temp|temporary|unique|materialized|external|virtual|recursive|unlogged|force|foreign)\s+){0,3}"
     r"(table|view|index|database|schema|user|role|function|trigger|policy|procedure|extension|sequence)|(pg|lo|xp)_\w+\s*\(|dblink\w*\s*\(|setval\s*\()"
     r"|^[\s;(]*(exec(ute)?\s+\w|do\s+\$|copy\s+\S+\s+(to|from)\b|vacuum\b|pragma\b|attach\b|truncate\b|select\b.*\binto\b)", re.I | re.S)
-_CTE = re.compile(r"(\bwith(?:\s+recursive)?|\)\s*,)\s*\w+\s*\([\w\s,]*\)(?=\s+as\s*(not\s+)?(materialized\s*)?\()", re.I)
 
 
 def one_plain_read(text: str) -> bool:
-    """A single statement that can only look. Whatever this can't follow, such as a comment or an odd quote, doesn't count."""
-    if re.search(r"--|/\*|#|\\|\$\$", text):
+    """A single statement that can only look. This knows a few plain forms on purpose. Comments, dollar and bracket quotes, a named
+    column list after WITH, and functions it hasn't heard of may all be fine, and they ask."""
+    if re.search(r"--|/\*|[#\\$\[\]{}]|[^\x09\x0a\x0d\x20-\x7e]", re.sub(r"'[\w\s.,:%+-]*'", "''", text)):
         return False
-    text = re.sub(r"'[^']*'|\"[^\"]*\"|`[^`]*`", " x ", text)
+    text = re.sub(r"'[^']*'|\"[^\"]*\"|`[^`]*`", " quoted ", text)
     first = re.match(r"[\s(]*([a-z]+)\b", text, re.I)
     if not first or first[1].lower() not in _SQL_READ or re.search(r"['\"`]|;\s*\S", text) or _SQL_WRITE.search(text):
         return False
-    return all(name.lower() in _SQL_CALLS for name in re.findall(r"([\w.]+)\s*\(", _CTE.sub(r"\1", text)))      # evil.count( isn't count(
+    return all(name.lower() in _SQL_CALLS for name in re.findall(r"([\w.]+)\s*\(", text))      # evil.count( isn't count(
 
 
 def changes_data(tool: str, tool_input: dict) -> bool:
@@ -176,6 +176,7 @@ def changes_data(tool: str, tool_input: dict) -> bool:
         database = bool((set(name) | server) & DATABASE) or name == ["query"] or is_sql
         if not database and "query" not in name:
             continue
+        strict = is_sql or database and name[0] != "search" and key in ("query", "queries", "q", "command", "script")
         for v in scalars(value):
             if len(v) > 20_000:
                 return True                        # too long to read quickly, and no question a person asked
@@ -185,8 +186,8 @@ def changes_data(tool: str, tool_input: dict) -> bool:
                 return True
             firsts = {m[0].lower() for t in readings if (m := re.search(r"[a-z]+", t, re.I))}
             shaped = re.search(r";\s*\S|\bselect\b.*\bfrom\b|\bselect\s+[\w.]+\s*\(", v, re.I | re.S)
-            an_id = re.fullmatch(r"[\w.:-]*", v) and not firsts & _SQL_VERB
-            if (is_sql and not an_id or database and ("/*" in v or firsts & _SQL_VERB) or firsts & _SQL_VERB and shaped) and not one_plain_read(v):
+            an_id = is_sql and "sql" not in key and not firsts and re.fullmatch(r"[\d-]*", v)          # a bank statement's number
+            if v and (strict and not an_id or database and ("/*" in v or firsts & _SQL_VERB) or firsts & _SQL_VERB and shaped) and not one_plain_read(v):
                 return True
     return False
 
@@ -277,8 +278,10 @@ def kind(tool: str, tool_input: dict | None = None, mine: frozenset[str] = froze
     return "other"
 
 
-_WEB_PLACE = re.compile(r"\s*(//\S|[\w-]+(\.[\w-]+)*\.[a-z][\w-]+(:\d+)?([/?#]|\s*$)|(\d+\.){1,3}\d+|0x[0-9a-f]+)", re.I)
-_APP_LINK = re.compile(r"(?!https?:|ftp:|wss?:|data:|javascript:)[a-z]+:[a-z][\w:-]*", re.I)               # spotify:track:1
+_WEB_PLACE = re.compile(r"""\s*(//|\\|(https?|ftp|wss?|file|data|javascript):|\[|0x[0-9a-f]+|(\d+\.){1,3}\d+|\S*@\S*[/?\#:\\]|\S*:\S*@      # odd starts, and logins
+    |[\w-]+(\.[\w-]+)*\.[a-z][\w-]+\.?(:\d+)?([/?\#\\]|\s*$)                                         # a name with a dot
+    |[a-z][\w-]*\.?(:\d{2,5}(\D|$)|[/\\]\S*\?))""", re.I | re.X)                                       # a machine at home
+_APP_LINK = re.compile(r"(?!https?:|ftp:|wss?:|data:|file:|javascript:)[a-z]+:[a-z][\w:-]*", re.I)               # spotify:track:1
 
 
 def addresses(tool: str, tool_input: dict) -> list[str]:
