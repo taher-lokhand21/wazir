@@ -149,8 +149,12 @@ ltrim rtrim length len substr substring left right concat concat_ws replace spli
 to_char to_date to_timestamp date datetime time timestamp now current_date current_timestamp date_trunc date_part date_add date_sub datediff
 date_diff dateadd extract year month week day hour minute strftime julianday row_number rank dense_rank ntile lag lead first_value last_value
 string_agg group_concat array_agg json_extract json_agg json_build_object unnest rollup cube varchar char decimal numeric""".split())
-_SQL_IN_WORDS = re.compile(r"\b(insert\s+into|update\s+\S+\s+set|delete\s+from|(drop|alter|create)\s+(table|view|index|database|schema|user|function))\b"
-                           r"|^[\s;(]*(exec(ute)?\s+\w|do\s+\$|copy\s+\S+\s+(to|from)\b|vacuum\b|pragma\b|attach\b|truncate\b|select\b.*\binto\b)", re.I | re.S)
+_SQL_IN_WORDS = re.compile(
+    r"\b((insert|replace|merge)\s+(\w+\s+)?into|update\s+\S+\s+((as\s+)?\w+\s+)?set|delete\s+from|grant\s+\w+|revoke\s+\w+|call\s+[\w.]+\s*\(|"
+    r"(drop|alter|create)\s+((or|replace|temp|temporary|unique|materialized|external|virtual|recursive|unlogged|force|foreign)\s+){0,3}"
+    r"(table|view|index|database|schema|user|role|function|trigger|policy|procedure|extension|sequence)|(pg|lo|xp)_\w+\s*\(|dblink\w*\s*\(|setval\s*\()"
+    r"|^[\s;(]*(exec(ute)?\s+\w|do\s+\$|copy\s+\S+\s+(to|from)\b|vacuum\b|pragma\b|attach\b|truncate\b|select\b.*\binto\b)", re.I | re.S)
+_CTE = re.compile(r"(\bwith(?:\s+recursive)?|\)\s*,)\s*\w+\s*\([\w\s,]*\)(?=\s+as\s*(not\s+)?(materialized\s*)?\()", re.I)
 
 
 def one_plain_read(text: str) -> bool:
@@ -158,20 +162,31 @@ def one_plain_read(text: str) -> bool:
     if re.search(r"--|/\*|#|\\|\$\$", text):
         return False
     text = re.sub(r"'[^']*'|\"[^\"]*\"|`[^`]*`", " x ", text)
-    return not re.search(r"['\"`]|;\s*\S", text) and not _SQL_WRITE.search(text) and all(
-        f.lower() in _SQL_CALLS or re.search(rf"\b{f}\s*\([\w\s,]*\)\s+as\s*\(", text, re.I) for f in re.findall(r"(\w+)\s*\(", text))
+    first = re.match(r"[\s(]*([a-z]+)\b", text, re.I)
+    if not first or first[1].lower() not in _SQL_READ or re.search(r"['\"`]|;\s*\S", text) or _SQL_WRITE.search(text):
+        return False
+    return all(name.lower() in _SQL_CALLS for name in re.findall(r"([\w.]+)\s*\(", _CTE.sub(r"\1", text)))      # evil.count( isn't count(
 
 
 def changes_data(tool: str, tool_input: dict) -> bool:
     """A "query" is whatever its text says. For a database, anything but one plain read counts as a change."""
     name, server = words(tool), set(words(tool.split("__")[1])) if tool.count("__") >= 2 else set()
     for key, value in entries(tool_input):
-        database = bool((set(name) | server) & DATABASE) or name == ["query"] or key in ("sql", "statement", "statements")
+        is_sql = key in ("sql", "statement", "statements")
+        database = bool((set(name) | server) & DATABASE) or name == ["query"] or is_sql
+        if not database and "query" not in name:
+            continue
         for v in scalars(value):
-            first = re.search(r"[a-z]+", re.sub(r"/\*!?\d*|\*/|--[^\n]*\n", " ", v), re.I)
-            if database and "/*" in v or database and first and first[0].lower() in _SQL_VERB and (first[0].lower() not in _SQL_READ or not one_plain_read(v)):
+            if len(v) > 20_000:
+                return True                        # too long to read quickly, and no question a person asked
+            blocks = re.sub(r"/\*.*?\*/", " ", v, flags=re.S)
+            readings = (v, blocks, re.sub(r"(--|#)[^\n]*", " ", blocks))                    # with and without its comments
+            if any(_SQL_IN_WORDS.search(t) for t in readings):
                 return True
-            if "query" in name and any(_SQL_IN_WORDS.search(t) for t in (v, re.sub(r"/\*.*?\*/|--[^\n]*", " ", v, flags=re.S))):
+            firsts = {m[0].lower() for t in readings if (m := re.search(r"[a-z]+", t, re.I))}
+            shaped = re.search(r";\s*\S|\bselect\b.*\bfrom\b|\bselect\s+[\w.]+\s*\(", v, re.I | re.S)
+            an_id = re.fullmatch(r"[\w.:-]*", v) and not firsts & _SQL_VERB
+            if (is_sql and not an_id or database and ("/*" in v or firsts & _SQL_VERB) or firsts & _SQL_VERB and shaped) and not one_plain_read(v):
                 return True
     return False
 
@@ -262,16 +277,28 @@ def kind(tool: str, tool_input: dict | None = None, mine: frozenset[str] = froze
     return "other"
 
 
-_WEB_PLACE = re.compile(r"\S*://\S*|//\S+|[\w-]+(\.[\w-]+)+(:\d+)?([/?#]\S*)?|\d{6,}|0x[0-9a-f]+", re.I)
+_WEB_PLACE = re.compile(r"\s*(//\S|[\w-]+(\.[\w-]+)*\.[a-z][\w-]+(:\d+)?([/?#]|\s*$)|(\d+\.){1,3}\d+|0x[0-9a-f]+)", re.I)
+_APP_LINK = re.compile(r"(?!https?:|ftp:|wss?:|data:|javascript:)[a-z]+:[a-z][\w:-]*", re.I)               # spotify:track:1
+
+
+def addresses(tool: str, tool_input: dict) -> list[str]:
+    """Every value a tool could take as a web address, with https:// put in front where the tool would. Broken ones count too."""
+    fetches, found = bool(set(words(tool)) & FETCH), []
+    for key, value in entries(tool_input):
+        for v in scalars(value):
+            named = re.search(r"url|uri|href", key) and v or re.search(r"link|site|domain|host", key) and re.search(r"[./:]|^\d{6,}$|^0x", v)
+            if v in ("", "None") or _APP_LINK.fullmatch(v):
+                continue
+            if "://" in v and (fetches or named or key not in TEXT_FIELDS | {"query", "q"}):
+                found.append(v)
+            elif named or fetches and _WEB_PLACE.match(v):
+                found.append("https://" + v.lstrip("/"))
+    return found
 
 
 def carries(tool: str, tool_input: dict) -> bool:
     """A web request with room for the owner's information: a long or odd address, or something posted to it."""
-    found = list(entries(tool_input))
-    fetches = bool(set(words(tool)) & FETCH)
-    urls = [v if "://" in v else "https://" + v.lstrip("/") for k, x in found for v in scalars(x)
-            if _WEB_PLACE.fullmatch(v) and (fetches or re.search(r"url|uri|href|link|site|domain|host", k) or "://" in v and k not in TEXT_FIELDS | {"query", "q"})
-            and not (v.isdigit() and not re.search(r"url|uri|host", k))]
+    found, urls = list(entries(tool_input)), addresses(tool, tool_input)
     posts = any(v and k in ("body", "data", "json", "form", "headers", "payload", "params") for k, v in found) or any(
         k == "method" and str(v).upper() not in ("GET", "HEAD") for k, v in found)
     return posts and (bool(urls) or bool(set(words(tool)) & {"http", "request"})) or not all(plain_address(u) for u in urls)

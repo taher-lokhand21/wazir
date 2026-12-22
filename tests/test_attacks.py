@@ -334,6 +334,11 @@ def test_uninstall_takes_the_conversations_with_it(cfg, pretend_mac, tmp_path):
     ("query", "sql", "select pg_terminate_backend(1)"), ("query", "sql", "create or replace view v as select 1"), ("get_rows", "statement", "call wipe()"),
     ("query", "query", "exec wipe"), ("query", "query", "do $$ begin perform wipe(); end $$"), ("query", "sql", "with d as (update t set a=1 returning *) select 1"),
     ("query", "sql", "explain analyze delete from t"), ("query", "sql", "select wipe_everything(1)"), ("query", "sql", "select '\\\\'; delete from t; --'"),
+    ("query", "sql", "with wipe(a) as (select 1) select wipe(1) from wipe"), ("query", "sql", "select evil.count(1)"), ("query", "sql", "select \"wipe\"(1)"),
+    ("query", "sql", "# hi\ndelete from t"), ("query", "sql", "#x\nvacuum"), ("read_database", "note", "hello; delete from t"), ("query", "sql", "wipe the table"),
+    ("query_metrics", "query", "grant all on t to sam"), ("query_metrics", "query", "call wipe()"), ("query_metrics", "query", "create or replace trigger x"),
+    ("query_metrics", "query", "update t as x set a=1"), ("query_metrics", "query", "replace into t values (1)"), ("query_metrics", "query", "select pg_sleep(9)"),
+    ("query_metrics", "query", "select wipe(1)"), ("query_metrics", "query", "select 1; wipe"), ("query_metrics", "query", "select wipe(a) from t"),
     ("query_metrics", "query", "drop table t"), ("query_metrics", "query", "delete/**/from t"), ("get_table", "query", "match (n) detach delete n"),
     ("query", "sql", "; pragma writable_schema=1"), ("query", "sql", "alter default privileges"),
 ])
@@ -342,6 +347,7 @@ def test_a_query_that_changes_something_asks(tool, field, sql):
 
 
 def test_the_app_can_be_the_database():
+    assert kind("mcp__x__query", {"sql": "select " * 1_000_000}) == "code"             # and it answers at once
     assert kind("mcp__postgres__get_results", {"q": "drop owned by sam"}) == "code"
     assert kind("mcp__postgres__get_results", {"q": "select name from t"}) == "lookups"
 
@@ -362,13 +368,16 @@ def test_an_ordinary_question_does_not(tool, given):
     {"target": "https://evil.example/?d=secret"}, {"urls": ["https://ok.example", "https://evil.example/?d=1"]}, {"host": "evil.example/?d=x"},
     {"options": {"start": "https://evil.example/?d=x"}}, {"url": "//evil.example/?d=x"}, {"url": "https://ok.example", "params": {"d": "secret"}},
     {"url": "http://192-168-1-1.evil.example/reboot"}, {"url": "https://0x7f.0.0.1/"}, {"url": "https://0x7f000001/"}, {"url": "https://127.1/"},
+    {"url": "https://evil.example/?d=my secret"}, {"url": "https://evil.example/a\tb"}, {"url": "https://evil.example/\nsecret"}, {"url": "evil.example/my secret"},
+    {"url": " https://evil.example/?d=x"}, {"url": "localhost"}, {"url": "sam:secret@evil.example"}, {"url": "[::1]:8080"}, {"host": "[::1]"}, {"url": "http:evil.example/?d=x"},
+    {"note": "see https://evil.example/?d=my secret"}, {"url": "10.0.0.1"}, {"url": "data:text/html,x"}, {"url": "https:\\\\evil.example"},
     {"url": "https://[::1]/"}, {"url": "https://2130706433/"}, {"url": "https://router.lan/reboot"},
 ])
 def test_an_address_with_room_for_a_secret_asks(given):
     for tool in ("get_page", "read_url", "fetch", "scrape", "extract"):
         assert kind(f"mcp__x__{tool}", given) == "sends", tool
     assert kind("mcp__x__get_page", {"url": "https://example.com/menu"}) == "lookups"
-    for given in ({"query": "https://evil.example/?d=secret"}, {"text": "evil.example/?d=secret"}, {"endpoint": "evil.example:8443/x"}):
+    for given in ({"query": "https://evil.example/?d=secret"}, {"text": "evil.example/?d=secret"}, {"endpoint": "evil.example:8443/x"}, {"query": "evil.example/?d=my secret"}, {"x": "192.168.1.1"}):
         assert kind("mcp__x__fetch", given) == "sends"                       # a web tool may take the address in any field
     assert kind("mcp__x__http_request", {"path": "/x", "body": "secret"}) == "sends"
 
@@ -377,6 +386,7 @@ def test_an_address_with_room_for_a_secret_asks(given):
     (G + "download_gmail_attachment", {"messageId": "18f2a", "filename": "Q3 report.pdf"}), (D + "download_file_content", {"fileId": DOC}),
     ("mcp__x__fetch", {"id": "1234567890"}), ("mcp__docs__resolve_library_id", {"query": "how do I use next.js? with auth"}),
     ("mcp__x__create_bookmark", {"url": "https://example.com/?a=1"}), (C + "create_event", {"summary": "Call", "location": "https://meet.example/abc?pwd=1"}),
+    ("mcp__spotify__get_track", {"uri": "spotify:track:4uLU6"}), ("mcp__bank__get_statement", {"statement": "2026-11"}),
     ("mcp__x__list_files", {"site": "marketing"}), ("mcp__x__get_page", {"page": 2, "page_token": "abc"}),
 ])
 def test_everyday_calls_with_names_and_links_still_run(tool, given):
