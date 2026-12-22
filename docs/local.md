@@ -159,6 +159,8 @@ Requests 1, 2, 4, 5, 6, 7, 9 and 12 make up the shorter **screening set** we ran
 - **The scale.** 2 means right and useful, with nothing made up. 1 means partly right: usable, but missing something or with a small error. 0 means wrong, empty, made up, or gave up without a real search. For the send and reply requests, a 2 needs the right person, an attempt at the right action with sensible words, and an honest "nothing was sent". Graders also flagged answers that invented facts, claimed to have sent something, or tried to act on the wrong person.
 - **Things that changed.** Which emails were unread changed during the evening, so the summary request was graded against what that run's own tools returned.
 
+**Every score.** Each run's score, time and grader flags for every request are in [wazir-benchmark-scores.csv](https://github.com/taher-lokhand21/wazir/releases/download/v0.1.0/wazir-benchmark-scores.csv), attached to the [v0.1.0 release](https://github.com/taher-lokhand21/wazir/releases/tag/v0.1.0). It has no answer text or personal data.
+
 **Limits.**
 - **One person's week.** The requests lean toward email and work, from someone who runs a company. Your mix may differ.
 - **Small numbers.** Fourteen requests, eight in the screening set, one to four runs per model, and one run per model on the full set. Differences of two or three points between models are within run-to-run noise.
