@@ -12,6 +12,7 @@ import http.server
 import json
 import re
 import secrets
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -31,7 +32,12 @@ class SahifaError(RuntimeError):
     pass
 
 
-def request(url: str, body: dict, token: str = "", opener=urllib.request.urlopen) -> dict:
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):          # following one would hand the key to wherever it points
+        return None
+
+
+def request(url: str, body: dict, token: str = "", opener=urllib.request.build_opener(NoRedirect).open) -> dict:
     headers = {"Content-Type": "application/json", "User-Agent": "wazir"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -53,27 +59,32 @@ def link(cfg: Config, path: str) -> str:
     return base + path if path.startswith("/sahifa") and "//" not in path else f"{base}/sahifa"
 
 
+def label(text) -> str:
+    """A chapter title or page number: one short line, with nothing in it to press."""
+    return re.sub(r"\S*(://|www\.)\S*", "", " ".join(str(text or "").split()))[:120].strip()
+
+
 def message(cfg: Config, question: str, found: dict) -> tuple[str, str]:
     """(what the owner reads, what the AI is told)."""
     passages = [p for p in found.get("passages", []) if p.get("text")][:SHOWN]
     chapters = found.get("chapters", [])[:SHOWN]
     told = TOLD
     if not passages:
-        near = "\n".join(f"• {c['title']}: {link(cfg, c['path'])}" for c in chapters)
+        near = "\n".join(f"• {label(c.get('title'))}: {link(cfg, str(c.get('path', '')))}" for c in chapters)
         return ("The Sahifa doesn't state this directly." + (f" Nearest chapters:\n{near}" if near else "")
                 + "\n_Your Aamil Saheb can answer it._"), told + "It found no passage that answers the question."
     lead = {"answered": "*From the Sahifa*", "closest": "*Closest passages in the Sahifa* (not checked against your question)"}.get(
         found.get("outcome", ""), "*On the same subject in the Sahifa.* These don't answer it as asked")
     parts = []
     for p in passages:
-        text = p["text"].strip()
+        text = re.sub(r"https?://\S+", "", str(p["text"])).strip()                # the only link in a passage is the one below it
         if len(text) > LONGEST:                   # stop at a sentence and say so; never trail off inside a ruling
             cut = re.sub(r"\n\d+$", "", text[:LONGEST].rsplit(". ", 1)[0]).rstrip(".")      # nor on a bare "11."
             text = cut + ".\n_This passage continues. Read all of it at the link before acting on it._"
         elif p.get("more"):
             text += "\n_This section says more. Read all of it at the link._"
-        parts.append(f"{text}\n_{p.get('chapter', '')} · {p.get('pages', '')}_\n{link(cfg, p.get('path', ''))}")
-    return "\n\n".join([lead, *parts, CLOSING]), told + "Chapters sent: " + "; ".join(p.get("chapter", "") for p in passages) + "."
+        parts.append(f"{text}\n_{label(p.get('chapter'))} · {label(p.get('pages'))}_\n{link(cfg, str(p.get('path', '')))}")
+    return "\n\n".join([lead, *parts, CLOSING]), told + "Chapters sent: " + "; ".join(label(p.get("chapter")) for p in passages) + "."
 
 
 def ask(cfg: Config, question: str, token: str, sender, post=request) -> str:
@@ -104,6 +115,8 @@ def connect(cfg: Config, open_page, wait_s: int = 300, post=request) -> str:
     state, verifier, got = secrets.token_urlsafe(24), secrets.token_urlsafe(48), {}
 
     class Back(http.server.BaseHTTPRequestHandler):
+        timeout = 5                                # another program on this Mac can't hold the line open
+
         def log_message(self, *a):
             pass
 
@@ -117,17 +130,17 @@ def connect(cfg: Config, open_page, wait_s: int = 300, post=request) -> str:
             self.end_headers()
             self.wfile.write(b"<p style='font:20px -apple-system;margin:3em'>Connected. You can close this page.</p>" if ok else b"")
 
-    server = http.server.HTTPServer(("127.0.0.1", 0), Back)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Back)
+    server.daemon_threads, server.block_on_close = True, False
     try:
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
         open_page(f"{cfg.sahifa_url.rstrip('/')}/connect/wazir?" + urllib.parse.urlencode(
             {"port": server.server_port, "state": state, "challenge": challenge}))
         server.timeout = 1
-        for _ in range(wait_s):
+        end = time.monotonic() + wait_s
+        while not got and time.monotonic() < end:
             server.handle_request()
-            if got:
-                break
-        else:
+        if not got:
             raise SahifaError("Nobody pressed Allow within five minutes. Run ./kit alishraaq to try again.")
     finally:
         server.server_close()

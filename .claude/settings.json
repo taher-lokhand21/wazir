@@ -1,5 +1,12 @@
 {
   "permissions": {
-    "allow": ["Bash(./kit)", "Bash(./kit *)"]
+    "allow": [
+      "Bash(./kit)", "Bash(./kit --help)",
+      "Bash(./kit doctor)", "Bash(./kit doctor *)", "Bash(./kit logs)", "Bash(./kit logs *)",
+      "Bash(./kit install)", "Bash(./kit install *)", "Bash(./kit update)", "Bash(./kit restart)",
+      "Bash(./kit pair)", "Bash(./kit pair *)", "Bash(./kit hello)", "Bash(./kit awake)", "Bash(./kit awake *)",
+      "Bash(./kit connect)", "Bash(./kit connect *)", "Bash(./kit gmail)", "Bash(./kit gmail *)",
+      "Bash(./kit alishraaq)", "Bash(./kit alishraaq *)", "Bash(./kit key *)", "Bash(./kit demo)", "Bash(./kit demo *)"
+    ]
   }
 }

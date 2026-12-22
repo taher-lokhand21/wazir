@@ -108,7 +108,7 @@ Clone it to ~/wazir and follow AGENTS.md.
 
 It doesn't need Full Disk Access, Accessibility or screen recording.
 
-**Once it's running,** lookups, drafts and everyday changes in your own apps just happen. Sending, sharing, deleting, paying, publishing and changing who has access wait for your "y". Answer "always" to stop it asking about one person, or [write your own rules](docs/approvals.md). Sharing a file with "anyone with the link" is always refused. Shell commands also run in a macOS sandbox that keeps them out of the rest of your Mac. ([What protects you, and what doesn't](docs/privacy.md#what-protects-you))
+**Once it's running,** lookups, drafts and everyday changes in your own apps just happen. Sending, sharing, deleting, paying, publishing and changing who has access wait for your "y". So does writing to a file, folder or calendar other people might see, until you say "always" for it. Answer "always" to stop it asking about one person, or [write your own rules](docs/approvals.md). Sharing a file with "anyone with the link" is always refused. Shell commands also run in a macOS sandbox that keeps them out of the rest of your Mac. ([What protects you, and what doesn't](docs/privacy.md#what-protects-you))
 
 ## Things to text it
 

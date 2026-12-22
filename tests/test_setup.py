@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -17,7 +18,7 @@ def flag(cmd, name):
 def test_command_on_a_claude_plan(cfg):
     cmd = build_command(replace(cfg, chrome=True), "sess-A", "PROMPT")
     assert flag(cmd, "--permission-mode") == "auto" and flag(cmd, "--permission-prompt-tool") == "mcp__wazir__approve"
-    assert flag(cmd, "--setting-sources") == "" and flag(cmd, "--system-prompt") == "PROMPT"
+    assert flag(cmd, "--setting-sources") == "" and Path(flag(cmd, "--system-prompt-file")).read_text() == "PROMPT" and "PROMPT" not in cmd
     assert "WebSearch" in flag(cmd, "--tools") and "--chrome" in cmd and "--strict-mcp-config" not in cmd
     assert cmd[-2:] == ["--resume", "sess-A"]
     assert not any("skip-permissions" in c or "bypass" in c for c in cmd)

@@ -226,6 +226,7 @@ def test_ignored_messages_do_not_reach_claude(cfg, state, reader, sender):
 def test_approval_reply_resolves_and_does_not_reach_claude(cfg, state, reader, sender):
     r, spawned, _ = make(cfg, state, reader, sender)
     code = state.create_approval("1", "mcp__claude_ai_Gmail__send_message", {"to": "x@example.invalid"})
+    state.set("question", code)
     reader.add("y")
     r.poll_once()
     assert state.approval(code)["status"] == "allow"

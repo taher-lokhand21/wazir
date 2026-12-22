@@ -38,7 +38,8 @@ WHY = {"lookups": "Lookup only.", "other": "An everyday change in the owner's ow
 
 READ = set("""get list search read find fetch query view show check lookup describe count whoami suggest
 resolve browse download recall recent""".split())
-MONEY = set("pay payment transfer purchase buy order checkout book reserve donate tip refund payout wire".split())
+MONEY = set("""pay payment transfer purchase buy order checkout book reserve donate donation tip refund payout wire charge charges withdraw
+withdrawal deposit subscription subscriptions renew topup bid""".split())
 ACCESS = set("""grant revoke permission permissions sharing webhook webhooks forwarding filter filters token tokens credential
 credentials password passwords secret secrets role roles delegate shared collaborator collaborators acl access admin
 owner ownership visibility""".split())
@@ -46,9 +47,11 @@ PUBLIC = set("publish deploy push merge".split())
 CODE = set("execute exec eval".split())
 DELETE = set("delete trash remove purge wipe clear drop destroy cancel unsubscribe".split())
 SEND = set("send reply forward post share invite respond rsvp comment tweet call message notify submit sms dm broadcast announce".split())
+CROWD = set("""attendee attendees guest guests participant participants invitee invitees campaign campaigns newsletter""".split())
 SEND_FIRST = set("email mail text ping".split())       # a verb only in front: email_customer sends, archive_email doesn't
 # After a lookup verb these are things to read: get_message, list_orders, get_permission.
-NOUNS = set("""message call comment post order book share payment payout transfer refund permission permissions sharing webhook
+NOUNS = set("""message call comment post order book share payment payout transfer refund charge charges withdrawal deposit donation
+subscription subscriptions bid permission permissions sharing webhook
 webhooks filter filters role roles draft label assign import shared collaborator collaborators acl access admin owner
 ownership visibility sms dm""".split())
 CHANGE = MONEY | ACCESS | PUBLIC | CODE | DELETE | SEND | set("""unshare archive create update edit write append insert move
@@ -59,11 +62,16 @@ toggle subscribe close reopen discard draft""".split())
 APPS = set("gmail calendar drive sheets docs slides slack notion github outlook teams".split())
 # Fields that say who an action reaches. An "always" answer is tied to these.
 PEOPLE = ("to", "cc", "bcc", "recipient", "recipients", "attendees", "guests", "invitees", "chat_jid", "jid", "phone", "email",
-          "emails", "emailaddress", "channel", "channel_id", "conversation_id", "user_id", "username", "target")
+          "emails", "emailaddress", "channel", "channel_id", "conversation_id", "user_id", "user_ids", "users", "members", "username",
+          "target")
+GUEST = re.compile(r"attendee|guest|invitee|participant|recipient")
+# Files, folders and calendars somebody else may be able to open. Anyone can share one with you, and what's written there they read.
+PLACE = re.compile(r"(new|target|destination)?(parents?|folder|file|document|doc|spreadsheet|presentation|calendar)(id|ids)?")
+OWN_PLACES = {"", "root", "primary", "me"}
 THREAD = ("thread_id", "threadid", "thread_ts")
 # Fields that can't change who an action reaches or hand over a file. Any other one (message_id, room, attachments...)
 # might, so then there is no "always" and no rule about people can loosen it.
-HARMLESS = set("""start end date time timezone time_zone start_time end_time starttime endtime location all_day allday format
+HARMLESS = set("""start end date time datetime timezone time_zone start_time end_time starttime endtime location all_day allday format
 parse_mode language priority""".split())
 TEXT_FIELDS = {"body", "text", "message", "content", "subject", "caption", "html", "htmlbody", "description", "title", "summary", "account"}
 
@@ -96,6 +104,8 @@ def plain_address(url: str) -> bool:
         host, port = u.hostname or "", u.port
     except ValueError:
         return False
+    if re.fullmatch(r"[\d.]+|.*\.(local|lan|home|internal|localhost|arpa)", host):
+        return False                               # a router or another machine at home, where opening a page can press a button
     if not _HOST.fullmatch(host) or len(host) > 60 or "@" in u.netloc or port not in (None, 80, 443) or u.fragment:
         return False
     if u.query:
@@ -123,11 +133,17 @@ def joined(w: list[str]) -> bool:
     return bool({"and", "then", "or"} & set(w))
 
 
-def lookup_only(tool: str) -> bool:
-    """True when the name leads with a lookup verb and no other word suggests a change."""
+_SQL_CHANGE = re.compile(r"\b(insert\s+into|replace\s+into|merge\s+into|update\s+\S+\s+set|delete\s+from|truncate|(drop|alter|create)\s+"
+                         r"(table|view|index|database|schema|role|user|function|trigger)|grant\s+\w+)\b", re.IGNORECASE)
+
+
+def lookup_only(tool: str, tool_input: dict | None = None) -> bool:
+    """True when the name leads with a lookup verb and nothing else suggests a change."""
     w = verbs(tool)
-    if not w or w[0] not in READ:
+    if not w or w[0] not in READ or (w[0] == "check" and w[1:2] and w[1] in ("in", "out")):
         return False
+    if set(words(tool)) & {"query", "sql", "database", "db", "warehouse"} and _SQL_CHANGE.search(json.dumps(tool_input or {})):
+        return False                               # "query_database" is whatever the query says
     rest = words(tool)
     rest.remove(w[0])
     if joined(rest):                               # get_and_share does two things, so its nouns are verbs
@@ -136,33 +152,84 @@ def lookup_only(tool: str) -> bool:
     return not set(name.split()) & (CHANGE - NOUNS)
 
 
-def kind(tool: str, tool_input: dict | None = None) -> str:
+def entries(value):
+    """Every (field, value) in a call, at any depth."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield str(k).lower(), v
+            yield from entries(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from entries(v)
+
+
+def scalars(value) -> list[str]:
+    return [str(v).strip() for v in (value if isinstance(value, (list, tuple)) else [value]) if isinstance(v, (str, int, float)) or v is None]
+
+
+def in_public(tool_input: dict) -> bool:
+    """A field that says anyone may see it, whatever the tool is called."""
+    for key, value in entries(tool_input):
+        name = re.sub(r"[^a-z]", "", key)
+        if (name in ("public", "ispublic") and value not in (False, None, "", "false")) or (name in ("private", "isprivate") and value in (False, "false")):
+            return True
+        if re.search(r"privacy|visib|sharing|access|audience|scope|permission", name) and any(
+                re.match(r"(anyone|public|anonymous|world|unlisted|everyone)", v, re.IGNORECASE) for v in scalars(value)):
+            return True
+    return False
+
+
+def places(tool_input: dict, mine: frozenset[str] = frozenset()) -> list[str]:
+    """Files, folders and calendars this writes to, except new ones the agent made itself, which nobody else can open."""
+    return sorted({v for key, value in entries(tool_input) if PLACE.fullmatch(re.sub(r"[^a-z]", "", key))
+                   for v in scalars(value) if v.lower() not in OWN_PLACES and v not in mine and len(v) < 300})
+
+
+def kind(tool: str, tool_input: dict | None = None, mine: frozenset[str] = frozenset()) -> str:
     """Which row of DEFAULTS an app tool falls under."""
-    if lookup_only(tool):
-        return "lookups"
+    given = tool_input or {}
     have = set(words(tool))                        # the whole name: a server called "pay" doesn't hide pay_invoice
+    if lookup_only(tool, given):
+        return "sends" if have & {"fetch", "browse", "download", "resolve"} and carries(given) else "lookups"
     first = words(tool) if joined(words(tool)) else verbs(tool)[:1]
-    if have & MONEY or {"send", "money"} <= have or {"request", "money"} <= have:
+    if have & MONEY or {"send", "money"} <= have or {"request", "money"} <= have or {"check", "out"} <= have or {"shipping", "label"} <= have:
         return "money"
     if have & ACCESS or (have & {"link", "links"} and have & {"create", "generate", "make", "enable"}) or (have & {"add", "create", "remove", "delete", "invite"} and have & {"account", "user", "member", "key"}):
         return "access"
-    if have & PUBLIC:
+    if have & PUBLIC or in_public(given):
         return "public"
-    if have & CODE or ("run" in have and have & {"script", "command", "code", "shell", "sql"}):
+    if have & CODE or ("run" in have and have & {"script", "command", "code", "shell", "sql"}) or have & {"query", "sql"}:
         return "code"
-    if have & {"label", "labels", "unlabel", "reaction"} or ("draft" in have and not have & {"send", "trash"}):
+    if have & {"label", "labels", "unlabel"} and ("delete" in have or any(v.upper() in ("TRASH", "SPAM") for _, x in entries(given) for v in scalars(x))):
+        return "deletes"
+    if have & {"label", "labels", "unlabel", "reaction"} or ("draft" in have and not have & {"send", "trash", "share", "schedule", "post"}):
         return "other"                             # labels and drafts stay in the owner's own account
     if have & DELETE:
         return "deletes"
-    guests = any(v and re.search(r"attendee|guest|invitee", k, re.IGNORECASE) for k, v in (tool_input or {}).items())
-    if have & SEND or guests or set(first) & SEND_FIRST:           # an event with guests emails them
+    guests = any(v and GUEST.search(k) for k, v in entries(given))
+    if have & SEND or have & CROWD or guests or set(first) & SEND_FIRST:           # an event with guests emails them
         return "sends"
+    if "schedule" in have and have & SEND_FIRST or have & {"conversation", "group", "channel"} and have & {"create", "add", "open"}:
+        return "sends"
+    if "browser" in have or {"check", "in"} <= have:
+        return "sends"                             # a click on a website can be a purchase or a message
     if have & {"issue", "issues", "pull", "pr", "ticket", "tickets"}:
         return "sends"                             # the rest of the project hears about these
     if have & {"event", "events", "meeting"} and have & {"update", "move", "edit", "change", "patch", "modify", "reschedule"} \
-            and not have & {"note", "notes"} and not quiet(tool_input or {}):
+            and not have & {"note", "notes"} and not quiet(given):
         return "sends"                             # it may have guests already, and the call doesn't say
+    if places(given, mine) or carries(given) and have & {"fetch", "request", "http", "scrape", "crawl", "navigate", "open"}:
+        return "sends"
     return "other"
+
+
+def carries(tool_input: dict) -> bool:
+    """A web request with room for the owner's information: a long or odd address, or something posted to it."""
+    found = list(entries(tool_input))
+    urls = [v for k, x in found if re.sub(r"[^a-z]", "", k) in ("url", "urls", "uri", "href", "link") for v in scalars(x) if "://" in v]
+    posts = any(v and k in ("body", "data", "json", "form", "headers", "payload", "params") for k, v in found) or any(
+        k == "method" and str(v).upper() not in ("GET", "HEAD") for k, v in found)
+    return bool(urls) and (posts or not all(plain_address(u) for u in urls))
 
 
 def quiet(tool_input: dict) -> bool:
@@ -203,25 +270,43 @@ _ADDRESS = re.compile(r"[^\s@]+@[^\s@]+")
 def people(tool_input: dict) -> list[str]:
     """Everyone a call would reach. An address hiding in a field we don't know counts too."""
     found, threads = set(), set()
-    for key, value in tool_input.items():
-        name = key.lower()
-        if name in PEOPLE or re.search(r"attendee|guest|invitee|recipient", name):
+    for name, value in entries(tool_input):
+        if name in PEOPLE or GUEST.search(name):
             found |= set(flat(value))
         elif name in THREAD:
             threads |= {f"thread {v}" for v in flat(value)}
-        elif name not in TEXT_FIELDS:
+        elif name not in TEXT_FIELDS and not isinstance(value, dict) and not PLACE.fullmatch(re.sub(r"[^a-z]", "", name)):
             found |= {v for v in flat(value) if _ADDRESS.fullmatch(v)}
     return sorted(found | threads)                 # a reply with someone added reaches the thread and them
+
+
+def plain(value, names: set[str]) -> bool:
+    """A value with nothing unexpected tucked inside it: text, numbers, lists of them, or entries with only these names."""
+    if isinstance(value, dict):
+        return all(str(k).lower() in names and plain(v, names) for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return all(plain(v, names) for v in value)
+    return value is None or isinstance(value, (str, int, float)) and not isinstance(value, bool)
+
+
+_PERSON = {"email", "address", "id", "jid", "phone", "name", "displayname", "display_name"}
+_A_FILE = re.compile(r"\s*(~?/|file:)\S+\s*")
 
 
 def understood(tool_input: dict) -> bool:
     """Whether people() can account for everyone this reaches, and it carries no file: a yes to texts isn't a yes to those."""
     for key, value in tool_input.items():
         name = key.lower()
-        if value in (None, "", [], {}) or isinstance(value, bool) or name in PEOPLE or name in THREAD or name in TEXT_FIELDS \
-                or name in HARMLESS or re.search(r"attendee|guest|invitee|recipient", name):
+        if value is None or value in ("", [], {}):
             continue
-        return False
+        if name in TEXT_FIELDS:
+            fine = isinstance(value, str) and not _A_FILE.fullmatch(value) or name in ("html", "htmlbody") and isinstance(value, bool)
+        elif name in PEOPLE or name in THREAD or GUEST.search(name):
+            fine = plain(value, _PERSON)
+        else:                                      # a flag nobody here knows, such as reply_all, may add people
+            fine = name in HARMLESS and (isinstance(value, bool) or plain(value, HARMLESS))
+        if not fine:
+            return False
     return UNCLEAR not in people(tool_input)
 
 
@@ -259,13 +344,13 @@ def matches(rule: str, tool: str, tool_input: dict, effect: str) -> bool:
     return any(fnmatchcase(v, glob) for v in values)
 
 
-def app_rule(tool: str, tool_input: dict, rules: dict[str, str]) -> tuple[str, str, bool]:
+def app_rule(tool: str, tool_input: dict, rules: dict[str, str], mine: frozenset[str] = frozenset()) -> tuple[str, str, bool]:
     """(effect, reason, whether one of the owner's own rules decided)."""
     own = [(effect, rule) for rule, effect in rules.items() if rule not in DEFAULTS and matches(rule, tool, tool_input, effect)]
     if own:
         effect, rule = max(own, key=lambda r: EFFECTS.index(r[0]))
         return effect, f"Your rule: {rule}.", True
-    what = kind(tool, tool_input)
+    what = kind(tool, tool_input, mine)
     return rules.get(what, DEFAULTS[what]), WHY[what], False
 
 
@@ -288,7 +373,7 @@ def touches_notes(path: str) -> bool:
 
 
 def check(tool: str, tool_input: dict, bridge_port: int = 0, mode: str = "", rules: dict[str, str] | None = None,
-          lane: str = "main") -> tuple[str | None, str]:
+          lane: str = "main", mine: frozenset[str] = frozenset()) -> tuple[str | None, str]:
     """Returns (decision, reason): "allow", "ask", "deny", or None to leave it to Claude Code's own rules."""
     if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
         path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
@@ -315,31 +400,49 @@ def check(tool: str, tool_input: dict, bridge_port: int = 0, mode: str = "", rul
         return "allow", "Built into the kit; it can only reach the owner's own chat."
     if have_public_link(tool, tool_input):
         return "deny", "Sharing with anyone who has the link is blocked. Share with named people instead."
-    if lane != "main" and not lookup_only(tool):
+    if hidden_draft(tool, tool_input):
+        return "deny", "A saved draft can't be sent this way: the owner would approve it without seeing it. Pass the whole email (to, subject, body) and no draft id."
+    if lane != "main" and kind(tool, tool_input) != "lookups":
         return "deny", "The quick lane only looks things up. Reply with exactly ESCALATE so the main agent takes this message."
-    effect, reason, _ = app_rule(tool, tool_input, rules or {})
+    effect, reason, _ = app_rule(tool, tool_input, rules or {}, mine)
     return effect, reason
+
+
+def hidden_draft(tool: str, tool_input: dict) -> bool:
+    """Sending a draft by number. The number says nothing about who gets what, and some apps ignore every other field when it's
+    there. gmail-mcp's send_draft compares the draft with what the owner was shown, so that one is fine."""
+    return bool({"send", "schedule", "share", "forward", "reply"} & set(words(tool))) and tool != "mcp__gmail-mcp__send_draft" \
+        and any(v not in (None, "") and re.fullmatch(r"drafts?_?ids?|draft", k) for k, v in entries(tool_input))
 
 
 def have_public_link(tool: str, tool_input: dict) -> bool:
     w = set(words(tool))
-    return bool(w & {"share", "shared", "permission", "permissions", "sharing", "link", "links", "access", "visibility"}) and \
-        re.search(r'"(anyone|public|anyonewithlink|anyone_with_link)"', json.dumps(tool_input).lower()) is not None
+    said = [v.lower() for k, x in entries(tool_input) if k not in TEXT_FIELDS for v in scalars(x)]
+    if w & {"share", "shared", "permission", "permissions", "sharing", "link", "links", "access", "visibility"}:
+        return any(re.match(r"anyone|public$", v) for v in said)
+    return any(re.fullmatch(r"anyone(_?(with_?(the_?)?link|can_?\w+))", v) for v in said)
 
 
-def always_for(tool: str, tool_input: dict, rules: dict[str, str] | None = None) -> list[str]:
+def always_for(tool: str, tool_input: dict, rules: dict[str, str] | None = None, mine: frozenset[str] = frozenset()) -> list[str]:
     """Who an "always" answer would cover, or nothing when the question has to come up every time: money, deletes,
     public pages, access and code always ask, and so does anything you wrote an "ask" rule for."""
-    if not tool.startswith("mcp__") or tool.startswith((f"mcp__{OWN_SERVER}__", CHROME)) or kind(tool, tool_input) != "sends":
+    if not tool.startswith("mcp__") or tool.startswith((f"mcp__{OWN_SERVER}__", CHROME)) or kind(tool, tool_input, mine) != "sends":
         return []
-    effect, _, own = app_rule(tool, tool_input, rules or {})
-    return people(tool_input) if effect == "ask" and not own and understood(tool_input) else []
+    effect, _, own = app_rule(tool, tool_input, rules or {}, mine)
+    if effect != "ask" or own:
+        return []
+    where = places(tool_input, mine)
+    if where and kind(tool, {}) == "other" and not people(tool_input):         # writing in one file or folder, and reaching nobody else
+        return [f"file {v}" for v in where]
+    return people(tool_input) if understood(tool_input) else []
 
 
-def warning(tool: str, tool_input: dict | None = None) -> str:
+def warning(tool: str, tool_input: dict | None = None, mine: frozenset[str] = frozenset()) -> str:
     if not tool.startswith("mcp__"):
         return ""
     if tool == f"mcp__{OWN_SERVER}__publish_site":
         return "⚠️ Anyone with the link will be able to open this."
     return {"money": "⚠️ This moves money.", "deletes": "⚠️ This deletes or cancels something.",
-            "access": "⚠️ This changes who can get in.", "public": "⚠️ This will be public."}.get(kind(tool, tool_input), "")
+            "access": "⚠️ This changes who can get in.", "public": "⚠️ This will be public.",
+            "sends": "⚠️ Other people may be able to open that file, folder or calendar." if kind(tool, {}) == "other" and places(tool_input or {}, mine) else "",
+            }.get(kind(tool, tool_input, mine), "")

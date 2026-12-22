@@ -214,6 +214,8 @@ def running(cfg: Config) -> list[Check]:
         out.append(Check("Bridge", "ok", f"answering on port {cfg.bridge_port}"))
     elif code == 401:
         out.append(Check("Bridge", "bad", f"another bridge is using port {cfg.bridge_port}", "./kit install --port 8765 && ./kit restart", "agent"))
+    elif code == 503:
+        out.append(Check("Bridge", "bad", "running, but not connected to WhatsApp yet", "check the Wi-Fi and wait a minute, then ./kit restart", "agent"))
     else:
         out.append(Check("Bridge", "bad", "not answering", "./kit restart", "agent"))
     try:

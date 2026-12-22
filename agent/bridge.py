@@ -30,6 +30,7 @@ class Msg:
     media_type: str
     quoted_text: str = ""
     sender_device: int | None = None
+    forwarded: bool = False        # somebody else wrote it, and the owner passed it on
 
     def epoch(self) -> float | None:
         """The bridge stores Go time strings like '2026-11-09 15:46:25-08:00'."""
@@ -50,6 +51,7 @@ class BridgeReader:
     def __init__(self, db_path: Path):
         self.uri = f"file:{quote(str(db_path))}?mode=ro"
         self._extra: bool | None = None
+        self._forwards = False                 # bridges before v0.1.2 don't say
 
     @property
     def has_device_info(self) -> bool:
@@ -59,6 +61,7 @@ class BridgeReader:
         if self._extra is None:
             cols = {r[1] for r in conn.execute("PRAGMA table_info(messages)")}
             self._extra = {"quoted_text", "sender_device"} <= cols
+            self._forwards = "forwarded" in cols
         return self._extra
 
     @contextmanager
@@ -78,6 +81,7 @@ class BridgeReader:
         with self._connect() as conn:
             extra = (", COALESCE(quoted_text,'') AS quoted_text, sender_device"
                      if self._has_reply_columns(conn) else ", '' AS quoted_text, NULL AS sender_device")
+            extra += ", COALESCE(forwarded, 0) AS forwarded" if self._forwards else ", 0 AS forwarded"
             rows = conn.execute(
                 "SELECT rowid, id, chat_jid, COALESCE(content,'') AS content, timestamp,"
                 " is_from_me, COALESCE(media_type,'') AS media_type" + extra +
@@ -86,7 +90,7 @@ class BridgeReader:
             ).fetchall()
         return [
             Msg(r["rowid"], r["id"], r["chat_jid"], r["content"], str(r["timestamp"]),
-                bool(r["is_from_me"]), r["media_type"], r["quoted_text"], r["sender_device"])
+                bool(r["is_from_me"]), r["media_type"], r["quoted_text"], r["sender_device"], bool(r["forwarded"]))
             for r in rows
         ]
 

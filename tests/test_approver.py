@@ -63,7 +63,7 @@ def test_blocked_actions_are_not_even_asked(cfg, state, sender):
 def test_request_shows_every_field_and_admits_what_it_cut():
     text = summarize({"body": "hello", "sneaky_bcc": "evil@example.invalid", "to": "mary@example.invalid"})
     assert text.splitlines()[0].startswith("to:") and "sneaky_bcc: evil@example.invalid" in text
-    assert "2006 more characters not shown" in summarize({"body": "x" * 5000})
+    assert "2000 more characters not shown" in summarize({"body": "x" * 5000})
 
 
 def test_always_is_only_offered_where_it_works():
@@ -78,3 +78,33 @@ def test_sending_a_draft_shows_the_whole_email():
         "account": "me@example.invalid", "draft_id": "r-702", "to": "mary@example.invalid", "subject": "Friday",
         "body": "See you at noon.", "attachments": "menu.pdf"})
     assert all(x in text for x in ("send draft (gmail-mcp)", "to: mary@example.invalid", "subject: Friday", "See you at noon.", "menu.pdf"))
+
+
+def test_the_tool_server_starts_as_its_own_program(cfg):
+    """How Claude Code runs it. If it can't start, nothing can be approved."""
+    import json
+    import os
+    import subprocess
+    import threading
+
+    from agent.config import save_raw
+    from agent.setup import mcp_config
+    save_raw({"owner": "Sam", "reply_to": cfg.reply_to, "self_jids": [cfg.reply_to], "bridge_port": 9}, cfg.root)
+    server = mcp_config(cfg, whatsapp=False)["mcpServers"]["wazir"]
+    p = subprocess.Popen([server["command"], *server["args"]], env=os.environ | server["env"] | {"WAZIR_LANE": "main"}, cwd=cfg.root,
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    timer = threading.Timer(20, p.kill)
+    timer.start()
+    try:
+        for ask in ({"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                                                 "clientInfo": {"name": "test", "version": "1"}}},
+                    {"method": "notifications/initialized"}, {"id": 2, "method": "tools/list"}):
+            p.stdin.write(json.dumps({"jsonrpc": "2.0"} | ask) + "\n")
+            p.stdin.flush()
+        p.stdout.readline()
+        tools = {t["name"] for t in json.loads(p.stdout.readline())["result"]["tools"]}
+    finally:
+        timer.cancel()
+        p.kill()
+        p.wait()
+    assert {"approve", "send_me_file", "add_schedule"} <= tools

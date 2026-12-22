@@ -44,7 +44,7 @@ def test_pairing_page_needs_its_secret_path(cfg):
     page = Page(cfg.paths)
     try:
         assert b"Link your WhatsApp" in urllib.request.urlopen(page.url).read()
-        assert json.load(urllib.request.urlopen(page.url + "state")) == {"linked": False, "qr": True}
+        assert json.load(urllib.request.urlopen(page.url + "state")) == {"linked": "", "qr": True}
         assert urllib.request.urlopen(page.url + "qr.png").read() == b"png"
         root = page.url.rsplit("/", 2)[0]
         for path in ("/", "/qr.png", "/state"):

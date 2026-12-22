@@ -16,6 +16,7 @@ OpenCode has no sandbox like Claude Code's, so this engine gets no shell at all.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -32,7 +33,7 @@ from pathlib import Path, PurePosixPath
 from typing import Callable
 
 from . import policy
-from .approver import request_text
+from .approver import FILE_TOOLS, TOO_LONG, TooLong, request_text, set_aside
 from .config import Config, write_private
 from .runner import Outcome
 
@@ -215,8 +216,19 @@ def check_edit(paths: list[str], workspace: Path) -> tuple[str, str]:
     return "ask", "This changes a file."
 
 
+def fingerprint(cfg: Config, path: str) -> tuple[str, str]:
+    """(what is in the file now, "") or ("", why it can't be sent). OpenCode can't be handed a copy, so the file is checked again after the yes."""
+    copy, problem = set_aside(cfg, path)
+    if problem:
+        return "", problem
+    try:
+        return hashlib.sha256(copy.read_bytes()).hexdigest(), ""
+    finally:
+        shutil.rmtree(copy.parent, ignore_errors=True)
+
+
 def decide(req: dict, keys: dict[str, str], bridge_port: int, workspace: Path,
-           rules: dict | None = None) -> tuple[str, str, str, dict]:
+           rules: dict | None = None, mine: frozenset[str] = frozenset()) -> tuple[str, str, str, dict]:
     """(decision, reason, tool name, details to show) for one OpenCode permission request. Fails closed."""
     action = str(req.get("action", "?"))
     meta = req.get("metadata") if isinstance(req.get("metadata"), dict) else {}
@@ -244,7 +256,7 @@ def decide(req: dict, keys: dict[str, str], bridge_port: int, workspace: Path,
     details = meta.get("input")
     if not tool.startswith("mcp__") or not isinstance(details, dict):
         return "deny", NO_DETAILS, tool, {"resources": resources}
-    decision, reason = policy.check(tool, details, bridge_port, mode="manual", rules=rules)
+    decision, reason = policy.check(tool, details, bridge_port, mode="manual", rules=rules, mine=mine)
     if decision not in ("allow", "deny"):
         decision, reason = "ask", reason or "This needs a yes."
     return decision, reason, tool, details
@@ -508,9 +520,15 @@ class LocalConversation:
         for req in reqs:
             if req.get("sessionID") != sid or req.get("id") in relayed:
                 continue
-            decision, reason, tool, details = decide(req, keys, self.cfg.bridge_port, self.cfg.paths.workspace, self.cfg.approvals)
+            mine = self.state.made()
+            decision, reason, tool, details = decide(req, keys, self.cfg.bridge_port, self.cfg.paths.workspace, self.cfg.approvals, mine)
+            was = ""
+            if tool in FILE_TOOLS and decision != "deny":
+                was, problem = fingerprint(self.cfg, str(details.get("media_path") or ""))
+                if problem:
+                    decision, reason = "deny", problem
             if decision == "allow" or (decision == "ask" and
-                                       self.state.granted(tool, policy.always_for(tool, details, self.cfg.approvals))):
+                                       self.state.granted(tool, policy.always_for(tool, details, self.cfg.approvals, mine))):
                 self._reply(sid, req["id"], "once")
                 continue
             if decision == "deny":
@@ -518,11 +536,18 @@ class LocalConversation:
                 continue
             task = self.state.get("current_task") or "?"
             code = self.state.create_approval(task, tool, details)
-            if not self.sender.send(request_text(code, tool, details, self.cfg.approvals)):
+            try:
+                question = request_text(code, tool, details, self.cfg.approvals, mine)
+            except TooLong:
+                self.state.decide(code, "expired")
+                self._reply(sid, req["id"], "reject", TOO_LONG)
+                continue
+            if not self.sender.send(question):
                 self.state.decide(code, "expired")
                 self._reply(sid, req["id"], "reject", "The approval request could not be delivered on WhatsApp, so nothing ran.")
                 continue
-            links[code] = {"sid": sid, "req": req["id"]}
+            self.state.set("question", code)
+            links[code] = {"sid": sid, "req": req["id"], "file": was}
         for code, link in list(links.items()):
             row = self.state.approval(code)
             if row is None:
@@ -535,7 +560,10 @@ class LocalConversation:
                     self._reply(link["sid"], link["req"], "reject", "No answer within the time limit; the action was skipped.")
                     links.pop(code)
                 continue
-            if row["status"] == "allow":
+            changed = link.get("file") and fingerprint(self.cfg, json.loads(row["input_json"]).get("media_path") or "")[0] != link["file"]
+            if row["status"] == "allow" and changed:
+                done = self._reply(link["sid"], link["req"], "reject", "The file changed after the owner was asked, so nothing was sent. Ask again.")
+            elif row["status"] == "allow":
                 done = self._reply(link["sid"], link["req"], "once")
             else:
                 why = row["note"] or "no reason given"

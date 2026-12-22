@@ -169,11 +169,11 @@ def test_it_is_told_which_names_to_expect(cfg):
     cfg.paths.messages_db.parent.mkdir(parents=True)
     db = sqlite3.connect(cfg.paths.messages_db)
     db.execute("CREATE TABLE chats (jid TEXT, name TEXT, last_message_time TEXT)")
-    db.executemany("INSERT INTO chats VALUES (?,?,?)", [("1@s.whatsapp.net", "Zahra", "2026-02"), ("2@lid", "Hasan  Ali", "2026-03"),
+    db.executemany("INSERT INTO chats VALUES (?,?,?)", [("1@s.whatsapp.net", "Zahra", "2026-02"), ("2@lid", "Yusuf  Ali", "2026-03"),
                    ("3@g.us", "Family Group", "2026-04"), ("4@s.whatsapp.net", "15550000001", "2026-05"), ("5@lid", None, "2026-06")])
     db.commit(); db.close()
-    assert voice.names(cfg).startswith("Sam, Hasan Ali, Zahra, Moula") and "Family" not in voice.names(cfg)
-    assert voice.names(replace(cfg, bohra=False)) == "Sam, Hasan Ali, Zahra"
+    assert voice.names(cfg).startswith("Sam, Yusuf Ali, Zahra, Moula") and "Family" not in voice.names(cfg)
+    assert voice.names(replace(cfg, bohra=False)) == "Sam, Yusuf Ali, Zahra"
 
 
 def test_the_model_is_fetched_once_then_stays_offline(cfg):
@@ -334,17 +334,21 @@ def test_the_owner_sees_all_of_a_scheduled_job(state, sender):
     assert task in sender.sent[-1]
 
 
-def test_the_owner_can_change_and_drop_rules(installed, capsys):
+def test_the_owner_can_change_and_drop_rules(installed, capsys, monkeypatch):
     from agent import cli
     from agent.config import load_raw
-    rule = "send_message(to=*@work.example)"
-    assert cli.main(["approvals", rule, "allow"]) == 0 and cli.main(["approvals", "deletes", "deny"]) == 0
+    rule, asked = "send_message(to=*@work.example)", []
+    monkeypatch.setattr(cli, "dialog", lambda script: asked.append(script) or "button returned:Yes")
+    monkeypatch.setattr(cli.doctor, "over_ssh", lambda: False)
+    assert cli.main(["approvals", rule, "allow"]) == 0 and len(asked) == 1 and rule in asked[0]
+    assert cli.main(["approvals", "deletes", "deny"]) == 0
     assert load_raw(installed)["approvals"] == {rule: "allow", "deletes": "deny"}
     assert "never         delete or cancel" in capsys.readouterr().out
     assert cli.main(["approvals", rule, "--off"]) == 0 and load_raw(installed)["approvals"] == {"deletes": "deny"}
     assert cli.main(["approvals", "nothing-like-this", "--off"]) == 1 and cli.main(["approvals", "sends"]) == 1
     with pytest.raises(SystemExit):
         cli.main(["approvals", "send_message(to", "allow"])
+    assert len(asked) == 1                      # being stricter needs nobody's yes
     assert load_raw(installed)["approvals"] == {"deletes": "deny"}      # a typo is refused and saves nothing
 
 

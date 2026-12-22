@@ -30,7 +30,7 @@ from typing import Callable
 import certifi
 
 from .brains import brain, environment
-from .config import Config
+from .config import Config, write_private
 
 APPROVER_TOOL = "mcp__wazir__approve"
 TOOLS = ("Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "ToolSearch")
@@ -60,6 +60,13 @@ def fast_lane(cfg: Config) -> Lane:
     return Lane("fast", cfg.quick_model, cfg.quick_effort, tools=FAST_TOOLS, resume=False, timeout_s=cfg.quick_timeout_s)
 
 
+def prompt_file(cfg: Config, lane: str, prompt: str) -> Path:
+    """The prompt has the owner's notes in it, and any user of this Mac can read a program's command line."""
+    path = cfg.root / f"prompt-{lane}.md"
+    write_private(path, prompt)
+    return path
+
+
 def build_command(cfg: Config, resume_session: str | None, prompt: str, lane: Lane | None = None) -> list[str]:
     lane = lane or main_lane(cfg)
     b = brain(cfg)
@@ -77,7 +84,7 @@ def build_command(cfg: Config, resume_session: str | None, prompt: str, lane: La
         "--setting-sources", "",            # ignore whatever plugins and hooks this computer's own setup has
         *(["--plugin-dir", str(cfg.paths.skills)] if skills else ["--disable-slash-commands"]),
         "--tools", ",".join(tools),
-        "--system-prompt", prompt,
+        "--system-prompt-file", str(prompt_file(cfg, lane.name, prompt)),
         "--model", lane.model,
         "--effort", lane.effort,
         "--chrome" if lane.chrome else "--no-chrome",

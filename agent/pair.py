@@ -43,7 +43,7 @@ class Page:
     """Served on 127.0.0.1 under an unguessable path, so other sites can't load the code."""
 
     def __init__(self, paths: Paths):
-        self.linked = False
+        self.linked = ""                       # the number, once a phone has scanned the code
         secret = secrets.token_urlsafe(12)
         html = (REPO / "agent" / "pair.html").read_bytes()
         page = self

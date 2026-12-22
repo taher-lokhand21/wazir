@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS approvals (
   created_at REAL, decided_at REAL);
 CREATE TABLE IF NOT EXISTS grants (
   id INTEGER PRIMARY KEY AUTOINCREMENT, tool TEXT NOT NULL, scope TEXT NOT NULL, added_at REAL, UNIQUE(tool, scope));
+CREATE TABLE IF NOT EXISTS made (id TEXT PRIMARY KEY, at REAL);
 CREATE TABLE IF NOT EXISTS schedules (
   id INTEGER PRIMARY KEY AUTOINCREMENT, rule TEXT NOT NULL, task TEXT NOT NULL, next_at REAL, created_at REAL, last_at REAL);
 CREATE TABLE IF NOT EXISTS exchanges (id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL, said TEXT, replied TEXT);
@@ -113,6 +114,15 @@ class State:
                       (time.time(), task_id))
 
     # "always" answers: one tool, and who it may reach. A call needs every person it reaches to be covered.
+    # files the agent created in the owner's own account, so filling them in needs no question
+    def add_made(self, ids: list[str]) -> None:
+        with self._conn() as c:
+            c.executemany("INSERT OR IGNORE INTO made(id, at) VALUES(?,?)", [(i, time.time()) for i in ids])
+
+    def made(self) -> frozenset[str]:
+        with self._conn() as c:
+            return frozenset(r["id"] for r in c.execute("SELECT id FROM made ORDER BY at DESC LIMIT 2000"))
+
     def add_grant(self, tool: str, people: list[str]) -> None:
         with self._conn() as c:
             for person in people:

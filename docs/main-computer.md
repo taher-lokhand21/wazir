@@ -12,14 +12,16 @@ It's free for personal, non-commercial use, with as many of your own devices as 
 
 **2. Stop the agent's Mac from being signed out.** Devices have to sign in again every 180 days. In [Tailscale's Machines page](https://login.tailscale.com/admin/machines), open the menu next to the agent's Mac and choose **Disable key expiry**. While you're there, give it an easy name, like `old-macbook`.
 
-**3. Let your main Mac in.** On the agent's Mac: System Settings > General > Sharing, and turn on **Remote Login** and **Screen Sharing**.
+**3. Let your main Mac in.** On the agent's Mac: System Settings > General > Sharing, and turn on **Remote Login** and **Screen Sharing**. Click the ⓘ beside each and set **Allow access for** to only your own user.
 
 **4. Make a key,** so you don't type a password each time. On your main Mac, with your own username and name in place of `sam` and `old-macbook`:
 
 ```bash
-ssh-keygen -t ed25519 -f ~/.ssh/agent-mac -N ""
+ssh-keygen -t ed25519 -f ~/.ssh/agent-mac
 ssh-copy-id -i ~/.ssh/agent-mac.pub sam@old-macbook
 ```
+
+It asks for a passphrase. Choose one, because this key opens the Mac that holds your WhatsApp. Your main Mac remembers it after the first time.
 
 Then add this to the file `~/.ssh/config`:
 
@@ -29,6 +31,8 @@ Host agent-mac
   User sam
   IdentityFile ~/.ssh/agent-mac
   IdentitiesOnly yes
+  AddKeysToAgent yes
+  UseKeychain yes
 ```
 
 Try it:
@@ -36,6 +40,15 @@ Try it:
 ```bash
 ssh agent-mac 'cd ~/wazir && ./kit doctor'
 ```
+
+Once that works, turn off passwords for remote sign-in, so a guessed one is no use. On the agent's Mac:
+
+```bash
+echo "PasswordAuthentication no
+KbdInteractiveAuthentication no" | sudo tee /etc/ssh/sshd_config.d/010-keys-only.conf
+```
+
+Keep a window signed in while you try `ssh agent-mac` from a second one. To undo it, delete that file.
 
 ## Let your main Claude look after it
 

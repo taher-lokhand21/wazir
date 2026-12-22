@@ -63,7 +63,7 @@ def test_moving_an_event_asks_unless_the_call_says_no_guest_is_told():
 
 
 @pytest.mark.parametrize("sneaky", [
-    {"message_id": "m9"}, {"in_reply_to": "m9"}, {"draft_id": "d1"}, {"room": "general"}, {"phone_number": "447700900000"},
+    {"message_id": "m9"}, {"in_reply_to": "m9"}, {"room": "general"}, {"phone_number": "447700900000"},
     {"attachments": ["taxes.pdf"]}, {"media_path": "/x/passport.jpg"}, {"file": "a"}, {"path": "/x"}])
 def test_always_and_people_rules_need_to_know_everyone_it_reaches(sneaky):
     plain, more = {"to": "ann@work.example", "body": "hi"}, {"to": "ann@work.example", "body": "hi", **sneaky}

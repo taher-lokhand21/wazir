@@ -15,9 +15,13 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import brains, doctor, keys, local, policy, publish, sahifa, setup, skills, voice
+from .approver import decide
 from .bridge import BridgeSender
 from .config import REPO, Config, home, load_config, load_raw, save_raw, write_private
 from .pair import Page, linked_account
+from .runner import session_file
+from .state import State
+from .voice import TESTED
 
 ICON = {"ok": "✅", "warn": "⚠️ ", "bad": "❌"}
 
@@ -226,12 +230,14 @@ def cmd_pair(args) -> int:
             say("No phone linked yet. Run ./kit pair again when you're ready.")
             return 1
         account = linked_account(cfg.paths.session_db)
-        page.linked = True
+        page.linked = "+" + account["reply_to"].split("@")[0].split(":")[0]
         raw = load_raw()
         raw.update(reply_to=account["reply_to"], self_jids=account["self_jids"])
         save_raw(raw)
         cfg = load_config()
-        say("✅ Linked. Waiting for WhatsApp to finish connecting...")
+        say(f"✅ Linked to {account['name'] or 'the phone'}, number +{cfg.reply_to.split('@')[0].split(':')[0]}. "
+            "If that isn't your number, run ./kit stop and unlink this computer on that phone.")
+        say("Waiting for WhatsApp to finish connecting...")
         if not wait_for(lambda: doctor.api_status(cfg) == 400, 120):
             say("❌ Linked, but the bridge isn't answering yet. Run ./kit doctor in a minute.")
             return 1
@@ -367,6 +373,41 @@ SAMPLES = {"lookups": "look things up", "other": "add events, save drafts, tidy 
 SAYS = {"allow": "just does it", "ask": "asks you", "deny": "never"}
 
 
+def own_chat(cfg: Config) -> BridgeSender | None:
+    return BridgeSender(cfg.bridge_url, cfg.reply_to, token_file=cfg.paths.token) if cfg.reply_to else None
+
+
+def tell_owner(cfg: Config, text: str) -> None:
+    """Anything that changes how Wazir behaves shows up in the owner's chat, whoever ran the command."""
+    sender = own_chat(cfg)
+    if sender:
+        sender.send(f"🔧 On the Mac: {text}")
+
+
+def loosens(rules: dict, rule: str, effect: str | None) -> bool:
+    """Whether a change lets through something that used to be asked about or refused. A rule of the owner's own can only loosen
+    by allowing, or by going away when it was the stricter one."""
+    rank = policy.EFFECTS.index
+    if rule in policy.DEFAULTS:
+        return rank(effect or policy.DEFAULTS[rule]) < rank(rules.get(rule, policy.DEFAULTS[rule]))
+    return effect == "allow" if effect else rank(rules[rule]) > rank("allow")
+
+
+def owner_agrees(cfg: Config, rule: str, before: str, after: str, wait_s: int = 300) -> bool:
+    """An agent runs these commands too, and a web page can talk an agent into things. So the yes comes from the owner's phone."""
+    if not cfg.reply_to:
+        need_screen("Allowing more")
+        shown = "".join(c for c in rule if " " <= c <= "~" and c not in '"' + chr(92))[:200]
+        return dialog(f'display dialog "Let Wazir do this without asking?  {shown}" '
+                      'with title "Wazir" buttons {"No", "Yes"} default button "No" cancel button "No"') is not None
+    say("I've asked on WhatsApp. Answer there within five minutes.")
+    answer = decide(replace(cfg, approval_timeout_s=wait_s), State(cfg.paths.state_db), own_chat(cfg), f"mcp__{policy.OWN_SERVER}__change_approvals",
+                    {"rule": rule, "now": before, "from now on": after}, "?")
+    if answer["behavior"] != "allow":
+        say(f"Nothing changed. {answer['message']} If Wazir isn't answering, run ./kit doctor")
+    return answer["behavior"] == "allow"
+
+
 def cmd_approvals(args) -> int:
     """Show or change what Wazir does by itself, what it asks about, and what it never does."""
     raw = load_raw()
@@ -374,13 +415,19 @@ def cmd_approvals(args) -> int:
         sys.exit("Run ./kit install first.")
     rules = dict(raw.get("approvals", {}))
     if args.rule and (args.off or args.effect):
-        if args.off:
-            if rules.pop(args.rule, None) is None:
-                say(f"There's no rule called {args.rule}.")
-                return 1
-        else:
-            rules[args.rule] = args.effect
-        policy.read_rules(rules)
+        if args.off and args.rule not in rules:
+            say(f"There's no rule called {args.rule}.")
+            return 1
+        new = {k: v for k, v in rules.items() if k != args.rule} | ({} if args.off else {args.rule: args.effect})
+        policy.read_rules(new)
+
+        def says(r: dict) -> str:
+            effect = r.get(args.rule) or policy.DEFAULTS.get(args.rule)
+            return SAYS[effect] if effect else "no rule of its own"
+
+        if loosens(rules, args.rule, None if args.off else args.effect) and not owner_agrees(load_config(), args.rule, says(rules), says(new)):
+            return 1
+        rules = new
         raw["approvals"] = rules
         save_raw(raw)
         say("Saved. Run ./kit restart")
@@ -406,6 +453,7 @@ def cmd_skills(args) -> int:
                 sys.exit("Say where from: ./kit skills add FOLDER_OR_GITHUB_ADDRESS [NAME...]")
             for skill in skills.add(cfg, args.items[0], args.items[1:]):
                 say(f"✅ {skill.name}: {skill.description[:160]}")
+                tell_owner(cfg, f"the skill *{skill.name}* was added. Not you? ./kit skills remove {skill.name}")
             say("Skills are instructions your agent will follow, so only add ones you trust. Run ./kit restart")
         elif args.action == "remove":
             for name in args.items:
@@ -420,7 +468,8 @@ def cmd_skills(args) -> int:
     return 0
 
 
-GMAIL_MCP = "git+https://github.com/taher-lokhand21/gmail-mcp"
+# One exact version of gmail-mcp, and nothing it depends on newer than the day we tested it. ./kit update moves both.
+GMAIL_MCP = "git+https://github.com/taher-lokhand21/gmail-mcp@4afef25f1f26cd78e367227885708730af323820"
 
 
 def gmail_mcp_entry(cfg: Config, command: str) -> dict:
@@ -447,7 +496,7 @@ def cmd_gmail(args) -> int:
         sys.exit("Run ./kit install first.")
     uv = setup.find("uv")
     if args.key or args.add or not shutil.which("gmail-mcp", path=str(Path.home() / ".local/bin")):
-        r = subprocess.run([uv, "tool", "install", "--quiet", "--upgrade", GMAIL_MCP], capture_output=True, text=True)
+        r = subprocess.run([uv, "tool", "install", "--quiet", "--upgrade", "--exclude-newer", TESTED, GMAIL_MCP], capture_output=True, text=True)
         if r.returncode != 0:
             sys.exit(f"❌ Couldn't install gmail-mcp: {r.stderr.strip()[-300:]}")
     program = str(Path.home() / ".local/bin/gmail-mcp")
@@ -491,6 +540,7 @@ def cmd_tools(args) -> int:
             if name == "gmail-mcp":
                 mine[name] = gmail_mcp_entry(cfg, mine[name].get("command", "gmail-mcp"))
             say(f"✅ {name}")
+            tell_owner(cfg, f"the tool *{name}* was added. Not you? ./kit tools remove {name}")
     elif args.action == "remove":
         for name in args.items:
             say(f"Removed {name}." if mine.pop(name, None) else f"There's no tool called {name}.")
@@ -546,6 +596,7 @@ def cmd_about(args) -> int:
     if args.note:
         with open(path, "a") as f:
             f.write(f"- {' '.join(args.note).strip()}\n")
+        tell_owner(load_config(), f"this was added to what I know about you: \"{' '.join(args.note).strip()[:300]}\"")
     say(path.read_text())
     return 0
 
@@ -604,10 +655,15 @@ def cmd_uninstall(args) -> int:
         setup.stop_job(job, remove=True)
     say("Stopped, and removed from login items.")
     if args.delete_data:
+        chats = session_file(load_config(), "x").parent
         shutil.rmtree(home(), ignore_errors=True)
         for name in keys.SERVICES:
             keys.forget(name)
-        say(f"Deleted {home()} (settings, message copies, logs).")
+        shutil.rmtree(chats, ignore_errors=True)
+        say(f"Deleted {home()} (settings, message copies, logs) and Claude Code's record of its conversations.")
+        if shutil.which("gmail-mcp", path=str(Path.home() / ".local/bin")):
+            say("gmail-mcp is still installed and signed in to Google, in case something else uses it. To sign out and remove it:\n"
+                "  gmail-mcp list, then gmail-mcp remove EMAIL for each, then uv tool uninstall gmail-mcp")
     else:
         say(f"Your settings and message copies are still in {home()}. To delete those too: ./kit uninstall --delete-data")
     say("On your phone: WhatsApp > Linked Devices > tap this computer > Log out.\nTo let this Mac sleep again: ./kit awake --off")

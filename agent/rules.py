@@ -33,6 +33,7 @@ class Intent:
     code: str = ""
     decision: str = ""        # allow | deny | always
     command: str = ""
+    bare: bool = False        # a "y" with no code
 
 
 def parse(text: str, pending_codes: list[str]) -> Intent:
@@ -49,7 +50,7 @@ def parse(text: str, pending_codes: list[str]) -> Intent:
             return Intent("approval", code=code, decision=decision, text=(m.group("note") or "").strip())
         if _BARE_APPROVAL.match(stripped):
             if len(pending) == 1:
-                return Intent("approval", code=next(iter(pending)), decision=decision)
+                return Intent("approval", code=next(iter(pending)), decision=decision, bare=True)
             return Intent("ambiguous_approval", decision=decision)
     return Intent("task", text=stripped)
 

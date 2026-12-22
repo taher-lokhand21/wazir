@@ -16,6 +16,7 @@ from pathlib import Path
 from .config import Config
 
 PACKAGES = ("faster-whisper==1.2.1", "av==19.1.0")
+TESTED = "2026-12-22"          # nothing these pull in is newer than the day we tested them
 WORKER = Path(__file__).with_name("voice_worker.py")
 BOHRA_WORDS = ("Moula, Aqa Moula, Syedna, namaz, qasar, wuzu, Fajr, Zohr, Asr, Maghrib, Isha, sehri, iftar, thaal, jaman, miqaat, "
                "sabaq, misaq, jamaat, masjid, arzi, raza, dua, Dawat, Sahifa, sanad, Ashara, Lailatul Qadr, ziyarat, mannat, ITS")
@@ -64,7 +65,7 @@ class Listener:
 
     def _worker(self, job: dict, timeout: float) -> dict:
         from .setup import find
-        cmd = [find("uv"), "run", "--quiet", "--no-project", "--no-config", "--python", "3.12",
+        cmd = [find("uv"), "run", "--quiet", "--no-project", "--no-config", "--python", "3.12", "--exclude-newer", TESTED,
                *[x for p in PACKAGES for x in ("--with", p)], "python", "-I", str(WORKER)]
         env = {k: v for k, v in os.environ.items() if k in ("HOME", "PATH", "TMPDIR", "LANG", "USER")}
         env |= {"HF_HUB_DISABLE_TELEMETRY": "1", "HF_HUB_OFFLINE": "0" if job.get("fetch") else "1"}

@@ -21,6 +21,7 @@
   <section>
     <h1><span class="wait">Link your WhatsApp</span><span class="done">Linked. You can close this page.</span></h1>
     <p class="wait">This computer joins your account the same way WhatsApp Web does.</p>
+    <p class="done">Linked to <b id="who"></b>. If that isn't your number, unlink this computer on that phone.</p>
     <p class="done">Your agent is about to text you in your own chat ("Message yourself").</p>
     <ol class="wait">
       <li><span>Open <b>WhatsApp</b> on your phone.</span></li>
@@ -39,7 +40,7 @@
   async function tick() {
     try {
       const s = await (await fetch("state")).json();
-      if (s.linked) { document.getElementById("m").classList.add("linked"); box.textContent = "✓"; return; }
+      if (s.linked) { document.getElementById("m").classList.add("linked"); box.textContent = "✓"; document.getElementById("who").textContent = s.linked; return; }
       if (s.qr) {
         const img = new Image(); img.alt = "WhatsApp pairing code"; img.src = "qr.png?" + Date.now();
         await img.decode(); box.replaceChildren(img);

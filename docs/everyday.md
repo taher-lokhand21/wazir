@@ -13,6 +13,7 @@ Hold the microphone in your own chat and talk. Wazir shows you what it heard, th
 - **It speaks more than English.** Whisper covers about 100 languages. Lisan al-Dawat isn't one of them, so expect mistakes there.
 - **It takes a few seconds.** On an 8 GB M1 Air, about 9 seconds for a short note and up to a minute for a two-minute one.
 - **It can't say yes for you.** One misheard word would be enough to send something, so type the `y`.
+- **Forwarded ones are somebody else's.** Forward a voice note or message and Wazir reads it to you or sums it up. It won't do what it says unless you ask.
 
 `./kit install` downloads the 1.6 GB it needs, once. On an Apple silicon Mac it needs macOS 14 or newer. For a smaller and less accurate download, set `"voice_model": "small"` in `~/.wazir/config.json`, then `./kit install`. An empty `""` turns voice notes off.
 
@@ -35,7 +36,7 @@ First run Wed 23 Dec at 07:30. /schedules off 3 cancels it.
 
 Text **/schedules** to see them all. A job that sends something still asks you first, like anything else.
 
-They run on the Mac, so it has to be on. A reminder that came due while the Mac was off runs when it's back. A regular job more than three hours late waits for its next turn. You can have 20 at once, no closer together than 15 minutes.
+They run on the Mac, so it has to be on. A reminder that came due while the Mac was off runs when it's back. A regular job more than three hours late waits for its next turn. You can have 20 at once, no closer together than 15 minutes. The soonest a new one can run is two minutes from now, so you have time to cancel it.
 
 ## It remembers what you talked about
 

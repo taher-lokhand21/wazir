@@ -125,11 +125,14 @@ def claude_settings(cfg: Config) -> dict:
     root = cfg.root
     # -P: see mcp_config. Without it, a file the agent saves as agent/hook.py would replace this check.
     hook = f'PYTHONPATH="{REPO}" "{sys.executable}" -P -m agent.hook'
-    kit_files = [root / f for f in ("config.json", "claude-settings.json", "mcp.json", "extra-mcp.json")]
+    kit_files = [root / f for f in ("config.json", "claude-settings.json", "mcp.json", "extra-mcp.json", "prompt-main.md", "prompt-fast.md")]
     secrets = [cfg.paths.token, cfg.paths.session_db]
     hidden = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "~/.config/gcloud", "~/.docker", "~/.kube",
-              "~/Library/Keychains", "~/Library/Cookies", "~/Library/Application Support/Google/Chrome"]
-    hidden_files = ["~/.claude/.credentials.json", "~/.netrc", "~/.npmrc", "~/.git-credentials", "~/.pypirc"]
+              "~/Library/Keychains", "~/Library/Cookies", "~/.azure", "~/.config/op", "~/.password-store", "~/.gmail-mcp", "~/Library/Safari",
+              "~/Library/Containers/com.apple.Safari"]
+    hidden += [f"~/Library/Application Support/{b}" for b in ("Google/Chrome", "Firefox", "BraveSoftware", "Microsoft Edge", "Arc", "Chromium", "Vivaldi",
+                                                             "com.operasoftware.Opera", "1Password")]       # saved passwords and sign-ins
+    hidden_files = ["~/.claude.json", "~/.claude/.credentials.json", "~/.netrc", "~/.npmrc", "~/.git-credentials", "~/.pypirc"]
     return {
         "permissions": {
             "allow": ["Read", "Glob", "Grep", "WebSearch", f"Edit({tree(cfg.paths.workspace)})"],
@@ -147,7 +150,8 @@ def claude_settings(cfg: Config) -> dict:
             "ask": [f"Edit(/{cfg.paths.about_me})", f"Write(/{cfg.paths.about_me})"],
         },
         "hooks": {"PreToolUse": [{"matcher": "Bash|WebFetch|Edit|Write|MultiEdit|NotebookEdit|mcp__.*",
-                                  "hooks": [{"type": "command", "command": hook, "timeout": 20}]}]},
+                                  "hooks": [{"type": "command", "command": hook, "timeout": 20}]}],
+                  "PostToolUse": [{"matcher": "mcp__.*(create|copy|upload).*", "hooks": [{"type": "command", "command": hook, "timeout": 20}]}]},
         # The layer that doesn't depend on reading the command: macOS itself keeps the shell inside the workspace.
         "sandbox": {
             "enabled": True,

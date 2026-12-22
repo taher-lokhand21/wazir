@@ -43,9 +43,9 @@ class FakeReader:
     def __init__(self):
         self.rows: list[Msg] = []
 
-    def add(self, content, chat=FIXTURE_RECIPIENT, from_me=True, media="", ts=NOW_STR, quoted="", device=0):
+    def add(self, content, chat=FIXTURE_RECIPIENT, from_me=True, media="", ts=NOW_STR, quoted="", device=0, forwarded=False):
         rowid = len(self.rows) + 1
-        self.rows.append(Msg(rowid, f"m{rowid}", chat, content, ts, from_me, media, quoted, device))
+        self.rows.append(Msg(rowid, f"m{rowid}", chat, content, ts, from_me, media, quoted, device, forwarded))
         return rowid
 
     def max_rowid(self):
