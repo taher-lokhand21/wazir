@@ -20,7 +20,7 @@ import re
 import unicodedata
 from fnmatch import fnmatchcase
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 OWN_SERVER = "wazir"
 OWN_TOOLS = {"approve", "send_me_file", "publish_site", "list_sites", "remove_site", "search_conversations", "add_schedule",
@@ -284,15 +284,29 @@ def kind(tool: str, tool_input: dict | None = None, mine: frozenset[str] = froze
     return "other"
 
 
-_WEB_PLACE = re.compile(r"""\s*(//|\\|(https?|ftp|wss?|file|data|javascript):|\[|0x[0-9a-f]+|(\d+\.){1,3}\d+|\S*@\S*[/?\#:\\]|\S*:\S*@|\S*:\d*[/?\#\\]      # odd starts, logins and ports
-    |[\w%-]+(\.[\w%-]+)*\.[^\W\d_][\w%-]+\.?(:\d*)?([/?\#\\]|\s*$)                                         # a name with a dot
+_WEB_PLACE = re.compile(r"""\s*(//|\\|(https?|ftp|wss?|file|data|javascript):|\[|0x[0-9a-f]+|(\d+\.){1,3}\d+\s*$|\S*@\S*[/?\#:\\]|\S*:\S*@|\S*:\d*[/?\#\\]      # odd starts, logins and ports
+    |[^\s/?\#\\]*\.[^\s/?\#\\]*[/?\#\\]|[\w-]+(\.[\w-]+)*\.[^\W\d_][\w-]+\.?(:\d*)?\s*$                                         # a name with a dot
     |[a-z][\w-]*\.?(:\d{2,5}(\D|$)|[/\\]\S*\?))""", re.I | re.X)                                       # a machine at home
 _APP_LINK = re.compile(r"(?!https?:|ftp:|wss?:|data:|file:|javascript:)[a-z]+:[a-z][\w:-]*", re.I)               # spotify:track:1
 
 
+_UNSEEN = re.compile("[\u034f\u180b-\u180f\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+
+
 def as_a_browser_reads(text: str) -> str:
-    """Full-width letters, other alphabets' dots and invisible characters, the way a browser turns them into an address."""
-    return "".join(c for c in unicodedata.normalize("NFKC", text).replace("\u3002", ".") if unicodedata.category(c) != "Cf")
+    """Percent codes, full-width letters, other alphabets' dots and invisible characters, the way a browser turns them into an address."""
+    for _ in range(3):
+        text = unquote(text)
+    text = unicodedata.normalize("NFKC", _UNSEEN.sub("", text)).replace("\u3002", ".")
+    return "".join(c for c in text if unicodedata.category(c) not in ("Cf", "Cc")).strip()
+
+
+def looks_like_an_address(value: str) -> bool:
+    text = as_a_browser_reads(value)
+    word = text.split(None, 1)[0] if text else ""
+    if len(word) > 200:                            # no address this long is a plain one, and matching it would be slow
+        return bool(re.search(r"[./:\\]", word))
+    return bool(_WEB_PLACE.match(text[:400]))
 
 
 def addresses(tool: str, tool_input: dict) -> list[str]:
@@ -305,7 +319,7 @@ def addresses(tool: str, tool_input: dict) -> list[str]:
                 continue
             if "://" in v and (fetches or named or key not in TEXT_FIELDS | {"query", "q"}):
                 found.append(v)
-            elif named or fetches and _WEB_PLACE.match(as_a_browser_reads(v)):
+            elif named or fetches and looks_like_an_address(v):
                 found.append("https://" + v.lstrip("/"))
     return found
 
