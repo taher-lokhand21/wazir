@@ -146,6 +146,7 @@ Or run `claude` in that folder and say what you're seeing. It has the troublesho
 | `./kit restart` / `./kit stop` | Turn it on and off |
 | `./kit skills` / `./kit tools` | See or change what it has been given |
 | `./kit gmail` | Add gmail-mcp for all your Gmail accounts |
+| `./kit brain openrouter` | Switch to pay-per-use models on OpenRouter ([step by step](docs/openrouter.md)) |
 | `./kit brain local` | Switch to a model on this Mac ([what that means](docs/local.md)) |
 | `./kit update` | Get the newest version |
 | `./kit uninstall` | Remove it |

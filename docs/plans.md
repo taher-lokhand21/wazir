@@ -48,15 +48,7 @@ To go further on Pro: use `fast:` for simple questions, and text `/new` when you
 
 ## OpenRouter
 
-One account, hundreds of models, pay for what you use. Buying credit costs an extra 5.5%.
-
-```bash
-./kit brain openrouter
-./kit key openrouter
-./kit restart
-```
-
-Get a key at [openrouter.ai/keys](https://openrouter.ai/keys) and **set a spending limit on it**.
+One account, hundreds of models, pay for what you use. Buying credit costs an extra 5.5%. **[Set it up step by step](openrouter.md)**: the account, credit, a key with a spending cap, and zero data retention.
 
 | Model | Per million tokens in / out |
 |---|---|
@@ -66,8 +58,6 @@ Get a key at [openrouter.ai/keys](https://openrouter.ai/keys) and **set a spendi
 | `openai/gpt-oss-120b` | $0.03 / $0.15 |
 
 Change model with `./kit brain openrouter --model NAME`. OpenRouter [only guarantees](https://openrouter.ai/docs/guides/coding-agents/claude-code-integration) Claude Code with Anthropic's own models, and Anthropic doesn't support other models in it. They often work. Try `./kit demo` before relying on one.
-
-**Privacy:** in [OpenRouter's settings](https://openrouter.ai/settings/privacy) you can require "zero data retention", so only hosts that don't store your prompts are used.
 
 ## Local
 
