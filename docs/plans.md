@@ -11,7 +11,7 @@ Three options. They all run the same agent; the difference is whose computer doe
 | Web search | Yes | No, but it can open pages | No, but it can open pages |
 | Shell commands | In a sandbox | In a sandbox, asking more often | None |
 | Asks for your OK | Before anything reaches other people, or is deleted or paid | Same | Same |
-| Voice notes, reminders, memory, Sahifa | Yes | Yes | Yes |
+| Voice notes, reminders, memory | Yes | Yes | Yes |
 | Where your data goes | Anthropic | OpenRouter and the model's host | Stays on your Mac |
 | Speed and quality | Best | Depends on the model | From 32 GB, close to Claude on everyday requests and well behind on longer jobs; about half right below 24 GB ([our test](local.md#how-much-worse-is-it)) |
 | Computer needed | Any Mac with macOS 13+ | Same | Apple silicon; 32 GB for good answers |

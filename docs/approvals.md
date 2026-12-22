@@ -25,7 +25,7 @@ Reply y A7 or n A7 (you can add a reason), or always A7 to stop asking when it g
 
 - **`y A7`** does it this once.
 - **`n A7 too formal`** doesn't, and tells it why.
-- **`always A7`** does it, and stops asking about *that tool to those exact people*. A message to Hasan and Mariyam together still asks. So does an email to Hasan, and so does a message with a file in it.
+- **`always A7`** does it, and stops asking about *that tool to those exact people*. A message to Hasan and Zahra together still asks. So does an email to Hasan, and so does a message with a file in it.
 
 "Always" is offered for sends when the request itself says who it goes to. Deletes, money, public pages, access and code come up every time, unless you write a rule yourself.
 

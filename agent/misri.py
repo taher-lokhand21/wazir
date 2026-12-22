@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date
 
-LEAP = frozenset((2, 5, 8, 10, 13, 16, 19, 21, 24, 27, 29))       # the Fatimid order
+LEAP = frozenset((2, 5, 8, 10, 13, 16, 19, 21, 24, 27, 29))       # the kabeesa years, Sahifa juz 4, page 9
 CYCLE_DAYS = 10_631
 EPOCH = date(2026, 6, 15).toordinal()                                # 1 Muharram 1448H
 MONTHS = ("Moharram al-Haraam", "Safar al-Muzaffar", "Rabi al-Awwal", "Rabi al-Aakhar", "Jumada al-Ula", "Jumada al-Ukhra",

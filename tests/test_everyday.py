@@ -137,11 +137,11 @@ def listen(r, tries=100):
 
 def test_a_voice_note_becomes_a_request_and_you_see_what_was_heard(cfg, state, reader, sender):
     r, spawned, _ = make(cfg, state, reader, sender)
-    r.listener = Ears("text Mariyam I'm on my way")
+    r.listener = Ears("text Zahra I'm on my way")
     reader.add("", media="audio")
     listen(r)
-    assert sender.sent[0] == '🎙 "text Mariyam I\'m on my way"'
-    assert "Names may be misheard" in spawned[0].sent_texts()[0] and "Mariyam" in spawned[0].sent_texts()[0]
+    assert sender.sent[0] == '🎙 "text Zahra I\'m on my way"'
+    assert "Names may be misheard" in spawned[0].sent_texts()[0] and "Zahra" in spawned[0].sent_texts()[0]
 
 
 def test_a_voice_note_can_never_approve_anything(cfg, state, reader, sender):
@@ -169,11 +169,11 @@ def test_it_is_told_which_names_to_expect(cfg):
     cfg.paths.messages_db.parent.mkdir(parents=True)
     db = sqlite3.connect(cfg.paths.messages_db)
     db.execute("CREATE TABLE chats (jid TEXT, name TEXT, last_message_time TEXT)")
-    db.executemany("INSERT INTO chats VALUES (?,?,?)", [("1@s.whatsapp.net", "Mariyam", "2026-02"), ("2@lid", "Hasan  Ali", "2026-03"),
+    db.executemany("INSERT INTO chats VALUES (?,?,?)", [("1@s.whatsapp.net", "Zahra", "2026-02"), ("2@lid", "Hasan  Ali", "2026-03"),
                    ("3@g.us", "Family Group", "2026-04"), ("4@s.whatsapp.net", "15550000001", "2026-05"), ("5@lid", None, "2026-06")])
     db.commit(); db.close()
-    assert voice.names(cfg).startswith("Sam, Hasan Ali, Mariyam, Moula") and "Family" not in voice.names(cfg)
-    assert voice.names(replace(cfg, bohra=False)) == "Sam, Hasan Ali, Mariyam"
+    assert voice.names(cfg).startswith("Sam, Hasan Ali, Zahra, Moula") and "Family" not in voice.names(cfg)
+    assert voice.names(replace(cfg, bohra=False)) == "Sam, Hasan Ali, Zahra"
 
 
 def test_the_model_is_fetched_once_then_stays_offline(cfg):
@@ -190,9 +190,26 @@ def test_the_model_is_fetched_once_then_stays_offline(cfg):
     (date(1965, 11, 12), (1385, 7, 19)),      # wafat of Syedna Taher Saifuddin RA
     (date(2014, 1, 17), (1435, 3, 16)),       # wafat of Syedna Mohammed Burhanuddin RA
     (date(2024, 7, 7), (1446, 1, 1)), (date(2025, 6, 26), (1447, 1, 1)),
-    (date(2026, 6, 16), (1448, 1, 2))])       # Ashara Mubaraka 1448H began: 2 Moharram
+    (date(2026, 6, 16), (1448, 1, 2)),        # Ashara Mubaraka 1448H began: 2 Moharram
+    # printed side by side in ITS52's own emails
+    (date(2015, 10, 22), (1437, 1, 10)), (date(2025, 3, 20), (1446, 9, 21)), (date(2026, 7, 17), (1448, 2, 3)),
+    (date(2026, 10, 12), (1448, 5, 2)), (date(2026, 12, 2), (1448, 6, 23)), (date(2026, 12, 26), (1448, 7, 18)),
+    (date(2027, 1, 11), (1448, 8, 4))])
 def test_misri_dates_match_dated_events(day, expected):
     assert misri(day) == expected
+
+
+def test_misri_gives_1_moharram_the_weekday_the_sahifa_prints():
+    """Juz 4, page 15: 1261H to 1470H, one digit a year, 0 for Sunday. The common "civil" leap years miss 21 of them."""
+    printed = ("4163052641630526415305264153052641530426415304263153042631530426315204"
+               "2631520416315204163152041630520416305264163052641630526415305264153042"
+               "6415304264153042631530426315204263152042631520416315204163052041630520")
+    first = {}
+    for n in range(date(1844, 12, 1).toordinal(), date(2049, 1, 1).toordinal()):
+        y, m, d = misri(date.fromordinal(n))
+        if (m, d) == (1, 1):
+            first[y] = str(date.fromordinal(n).isoweekday() % 7)
+    assert "".join(first[y] for y in range(1261, 1471)) == printed
 
 
 def test_misri_never_skips_or_repeats_a_day():
@@ -243,6 +260,13 @@ def test_a_long_passage_is_never_cut_inside_a_ruling(cfg, sender):
     assert "This passage continues" in body and "condition.\n_This" in body
 
 
+def test_a_cut_list_does_not_end_on_a_bare_number(cfg, sender):
+    text = "\n".join(f"{n}. Item {n} of the list, with some words after it." for n in range(1, 80))
+    ask(cfg, sender, FOUND | {"passages": [FOUND["passages"][0] | {"text": text}]})
+    kept = sender.sent[0].split("\n_This passage continues")[0]
+    assert kept.endswith("words after it.") and ".." not in kept
+
+
 def test_a_section_with_more_to_read_says_so(cfg, sender):
     ask(cfg, sender, FOUND | {"passages": [FOUND["passages"][0] | {"more": True}]})
     ask(cfg, sender)
@@ -251,7 +275,7 @@ def test_a_section_with_more_to_read_says_so(cfg, sender):
 
 def test_problems_never_turn_into_a_made_up_answer(cfg, sender):
     not_connected = ask(cfg, sender, token="")
-    assert "./kit sahifa" in not_connected and "Don't answer" in not_connected
+    assert "./kit alishraaq" in not_connected and "Don't answer" in not_connected
     assert "Don't answer" in ask(cfg, sender, error=sahifa.SahifaError("Al-Ishraaq can't be reached right now."))
     assert sender.sent == []
 

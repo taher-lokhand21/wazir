@@ -17,7 +17,7 @@ from .config import FAST_MARKER, MARKER, Config, load_config
 from .misri import spoken as misri_date
 from .policy import always_for
 from .prompts import fast_prompt, main_prompt
-from .rules import is_command, is_escalation, looks_quick, parse, route
+from .rules import is_command, is_escalation, is_quiet, looks_quick, parse, route
 from .runner import Conversation, Outcome, fast_lane, kill_stale
 from .state import State
 from .voice import Listener, VoiceError
@@ -448,6 +448,14 @@ class Router:
         if said:
             self.state.remember(said, reply, self.clock())
 
+    def say(self, text: str, marker: str = MARKER) -> None:
+        """Send a reply, unless a tool has just put the whole answer in the chat."""
+        if is_quiet(text):
+            if self.clock() - float(self.state.get("passages_at") or 0) < 600:
+                return
+            text = "I lost track of that one. Could you ask again?"
+        self.sender.send(text, marker=marker)
+
     def deliver(self, outcome: Outcome) -> None:
         if outcome.kind == "progress":
             detail = f" Latest: {outcome.text[:500]}" if outcome.text else ""
@@ -462,7 +470,7 @@ class Router:
                 self.state.set("main_ctx", str(self.conv.context_tokens))
             self.finish(outcome.task_ids, "done" if outcome.ok else "failed", outcome.session_id, text)
             self.record(outcome.task_ids, text if outcome.ok else f"(failed: {text})")
-            self.sender.send(text if outcome.ok else f"That failed: {text}")
+            self.say(text if outcome.ok else f"That failed: {text}")
         elif outcome.kind == "exit":
             self.finish(outcome.task_ids, "failed", text=outcome.text)
             self.sender.send(f"That failed: {outcome.text}. Send it again to retry.")
@@ -478,7 +486,7 @@ class Router:
             self._remember("fast", user=" / ".join(a for a in asked if a)[:400], reply=text[:400])
             self.finish(outcome.task_ids, "done", text=text)
             self.record(outcome.task_ids, text)
-            self.sender.send(text, marker=FAST_MARKER)
+            self.say(text, FAST_MARKER)
             return
         why = "quick lane escalated" if outcome.kind == "result" and outcome.ok else f"quick lane: {outcome.text}"
         self.escalate(outcome.task_ids, why)

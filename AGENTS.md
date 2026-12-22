@@ -21,11 +21,13 @@ Talk in short, plain sentences. One step at a time. Say what is about to happen 
 
 If they already run another WhatsApp agent on this number, it has to be turned off first, or both will answer.
 
-Then ask what name the agent should call them, whether they are Dawoodi Bohra (it adds the Misri date and Deen answers from the Sahifa), and whether they want to go ahead. Stop if they don't.
+Then ask what name the agent should call them, whether they are Dawoodi Bohra (it adds the Misri date), and whether they want to go ahead. Stop if they don't.
 
 **3. Install.** `./kit install --name "Their Name"`, with `--no-bohra` if they aren't. It downloads 1.6 GB for voice notes, so use a 10-minute timeout; if it runs out, run it again and it carries on. It finds their Claude plan and picks sensible models. Only if they have no paid Claude plan, or want nothing to leave the Mac, read `docs/plans.md` with them and add `--brain openrouter` or `--brain local`. For OpenRouter, run `./kit key openrouter` next. For local, tell them first what our test found (`docs/local.md`): with 32 GB of memory or more it gets everyday requests right nearly as often as Claude, more slowly, and falls well behind on longer jobs; below 24 GB it gets about half right and takes minutes each. It downloads a 4 to 19 GB model, so run it with a long timeout.
 
 **4. Connect apps.** On a Claude plan: `./kit connect` opens the page. Ask them to connect **Gmail** and **Google Calendar**, and tell you when done. Check with `./kit connect --check`. These two are enough to start. Without a Claude plan, or with several Google accounts, use gmail-mcp instead: walk them through making a Google key ([its step 1](https://github.com/taher-lokhand21/gmail-mcp#1-make-a-google-key)), then `./kit gmail --key PATH_TO_THE_FILE` and `./kit gmail --add THEIR_EMAIL` (a Google sign-in opens on screen).
+
+If they have an Al-Ishraaq account, `./kit alishraaq` links it: the site opens, they sign in with their ITS and press Allow.
 
 **5. Link WhatsApp.** `./kit pair` opens a page with a code to scan and waits up to 9 minutes, so run it with a 10-minute timeout. When it's linked, the kit starts the agent and texts them. Ask them to reply to that message from their phone.
 
@@ -33,9 +35,7 @@ Then ask what name the agent should call them, whether they are Dawoodi Bohra (i
 
 **7. Teach it a little.** Ask for their home city, and for two or three people they mention often. Save each answer with `./kit about "Lives in Leeds"`.
 
-**8. Deen questions,** if they're Bohra. `./kit sahifa` opens Al-Ishraaq; they sign in with their ITS and press Allow. If it says Al-Ishraaq isn't taking questions yet, tell them and move on.
-
-**9. Finish.** Run `./kit doctor`. Then suggest three things to text it that fit what they connected, one of them a voice note, and remind them: a 🤖 reaction means it got the message; none within a few seconds means it's down, and `./kit doctor` says why.
+**8. Finish.** Run `./kit doctor`. Then suggest three things to text it that fit what they connected, one of them a voice note, and remind them: a 🤖 reaction means it got the message; none within a few seconds means it's down, and `./kit doctor` says why.
 
 Offer Chrome only if they ask for things that need a website login. It takes the Claude in Chrome extension and `./kit install --chrome`; see `docs/apps.md`.
 
@@ -50,7 +50,7 @@ ssh agent-mac 'cd ~/wazir && ./kit doctor'
 ```
 
 - **Checking and fixing.** `doctor`, `logs`, `restart` and `update` all work over SSH. Don't judge the Claude sign-in by running `claude` over SSH: macOS hides it from remote sessions. `./kit doctor` checks it properly.
-- **Screen-only steps.** `pair`, `key`, `sahifa` and `awake` need the agent Mac's own screen, and say so. Ask the owner to open Screen Sharing (`vnc://` and the Mac's name).
+- **Screen-only steps.** `pair`, `key`, `alishraaq` and `awake` need the agent Mac's own screen, and say so. Ask the owner to open Screen Sharing (`vnc://` and the Mac's name).
 - **Copying skills.** Ask which ones; suggest a handful that suit someone texting from a phone, and leave out programming ones. Read each for anything private or specific to this computer, and tell the owner what you find. Then, for each:
 
 ```bash

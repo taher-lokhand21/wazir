@@ -321,3 +321,14 @@ def test_reply_markers_are_not_doubled():
     assert strip_marker(f"{MARKER} Done.") == "Done."
     assert strip_marker(f"{FAST_MARKER} 3 meetings") == "3 meetings"
     assert strip_marker("plain") == "plain"
+
+
+def test_a_bare_sent_goes_nowhere_only_when_passages_just_went_out(cfg, state, reader, sender):
+    r, spawned, clock = make(cfg, state, reader, sender)
+    r.say("SENT", FAST_MARKER)
+    assert "ask again" in sender.sent.pop()       # nothing was sent, so silence would leave the owner waiting
+    state.set("passages_at", str(clock()))
+    r.say("*SENT*")
+    assert sender.sent == []
+    r.say("Sent it to Priya.")
+    assert sender.sent == ["Sent it to Priya."]

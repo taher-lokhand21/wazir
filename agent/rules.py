@@ -103,6 +103,11 @@ def looks_quick(text: str, has_media: bool = False) -> bool:
 _ESCALATE = re.compile(r"^\W*ESCALATE\b|\bESCALATE\W*$")
 
 
+def is_quiet(text: str) -> bool:
+    """A tool has already put the answer in the chat, so there is nothing left to say."""
+    return bool(re.fullmatch(r"\W*SENT\W*", text))
+
+
 def is_escalation(text: str) -> bool:
     """The quick lane answers exactly ESCALATE when the main conversation should take it."""
     return bool(_ESCALATE.search((text or "").strip()))

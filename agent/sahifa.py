@@ -2,7 +2,7 @@
 
 Al-Ishraaq finds the passages that answer a question and returns them word for word, with page and link. They go straight
 to the owner's chat. The AI is told only which chapters were sent, so it can't reword a ruling, shorten it or add one.
-Access is the owner's own Al-Ishraaq sign-in: ./kit sahifa connects it, and the key stays in the Keychain.
+Access is the owner's own Al-Ishraaq sign-in: ./kit alishraaq connects it, and the key stays in the Keychain.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import base64
 import hashlib
 import http.server
 import json
+import re
 import secrets
 import urllib.error
 import urllib.parse
@@ -20,7 +21,9 @@ from .config import Config
 SHOWN = 3
 LONGEST = 1400
 CLOSING = "_Al-Ishraaq's English text of the Sahifa, word for word. The link has the printed page. For your own situation, ask your Aamil Saheb._"
-ASK_FIRST = ("Not connected to Al-Ishraaq yet. Tell the owner they can connect it on this Mac with ./kit sahifa (they sign in with "
+TOLD = ("The owner has already been sent this in their chat, so don't repeat, summarise, explain or add to any ruling. "
+        "If it was all they asked for, reply with just SENT. ")
+ASK_FIRST = ("Not connected to Al-Ishraaq yet. Tell the owner they can connect it on this Mac with ./kit alishraaq (they sign in with "
              "their ITS), or search the Sahifa themselves at {url}/sahifa. Don't answer the question from your own knowledge.")
 
 
@@ -37,7 +40,7 @@ def request(url: str, body: dict, token: str = "", opener=urllib.request.urlopen
         with opener(req, timeout=40) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
-        raise SahifaError({401: "Al-Ishraaq no longer accepts this Mac's key. Run ./kit sahifa to connect again.",
+        raise SahifaError({401: "Al-Ishraaq no longer accepts this Mac's key. Run ./kit alishraaq to connect again.",
                            429: "That's the most questions Al-Ishraaq takes for now. Try again later."}.get(
                                e.code, f"Al-Ishraaq answered with an error ({e.code}).")) from None
     except (OSError, ValueError):
@@ -54,7 +57,7 @@ def message(cfg: Config, question: str, found: dict) -> tuple[str, str]:
     """(what the owner reads, what the AI is told)."""
     passages = [p for p in found.get("passages", []) if p.get("text")][:SHOWN]
     chapters = found.get("chapters", [])[:SHOWN]
-    told = "The owner has already been sent this in their chat, so don't repeat, summarise, explain or add to any ruling. "
+    told = TOLD
     if not passages:
         near = "\n".join(f"• {c['title']}: {link(cfg, c['path'])}" for c in chapters)
         return ("The Sahifa doesn't state this directly." + (f" Nearest chapters:\n{near}" if near else "")
@@ -65,7 +68,8 @@ def message(cfg: Config, question: str, found: dict) -> tuple[str, str]:
     for p in passages:
         text = p["text"].strip()
         if len(text) > LONGEST:                   # stop at a sentence and say so; never trail off inside a ruling
-            text = text[:LONGEST].rsplit(". ", 1)[0] + ".\n_This passage continues. Read all of it at the link before acting on it._"
+            cut = re.sub(r"\n\d+$", "", text[:LONGEST].rsplit(". ", 1)[0]).rstrip(".")      # nor on a bare "11."
+            text = cut + ".\n_This passage continues. Read all of it at the link before acting on it._"
         elif p.get("more"):
             text += "\n_This section says more. Read all of it at the link._"
         parts.append(f"{text}\n_{p.get('chapter', '')} · {p.get('pages', '')}_\n{link(cfg, p.get('path', ''))}")
@@ -124,10 +128,10 @@ def connect(cfg: Config, open_page, wait_s: int = 300, post=request) -> str:
             if got:
                 break
         else:
-            raise SahifaError("Nobody pressed Allow within five minutes. Run ./kit sahifa to try again.")
+            raise SahifaError("Nobody pressed Allow within five minutes. Run ./kit alishraaq to try again.")
     finally:
         server.server_close()
     key = post(f"{cfg.sahifa_url.rstrip('/')}/api/wazir/key", {"code": got["code"], "verifier": verifier}).get("key", "")
     if not key.startswith("wzr_"):
-        raise SahifaError("Al-Ishraaq didn't return a key. Run ./kit sahifa to try again.")
+        raise SahifaError("Al-Ishraaq didn't return a key. Run ./kit alishraaq to try again.")
     return key

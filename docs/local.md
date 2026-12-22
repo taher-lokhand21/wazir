@@ -76,7 +76,7 @@ Intel Macs run models on the processor only. Too slow to be useful.
 | Calendar, Drive, Chrome, web search | Yes | No. It can open a web page by its address |
 | Shell commands | Yes, in a sandbox | None. OpenCode has no sandbox, so the kit hides the shell |
 | Approvals on WhatsApp | Yes | Yes, [the same rules](approvals.md) |
-| Voice notes, reminders, memory, Sahifa | Yes | Yes. Small models set reminders less reliably, so check the confirmation |
+| Voice notes, reminders, memory | Yes | Yes. Small models set reminders less reliably, so check the confirmation |
 | Quick lane for simple questions | Yes, from 12 GB | No |
 | Typical answer in our test | 16 seconds | About 2½ minutes on an 8 GB M1 Air; 25 to 46 seconds on an M5 Pro with the 27B model |
 

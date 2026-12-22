@@ -5,7 +5,7 @@
 Hold the microphone in your own chat and talk. Wazir shows you what it heard, then does it:
 
 ```
-🎙 "Text Mariyam that I'll be home by seven"
+🎙 "Text Priya that I'll be home by seven"
 ```
 
 - **The recording stays on your Mac.** It's turned into text there with Whisper. Only the words go to the model.
@@ -47,3 +47,9 @@ Each conversation starts fresh after two quiet hours, which keeps it quick and c
 What you said and what it answered are kept in `~/.wazir/state` on your Mac. `./kit uninstall --delete-data` deletes them.
 
 For things it should always know, say *remember that...*. Those go in your notes, which it reads every time.
+
+## The Misri date
+
+If you're Bohra, it knows today's Misri date, so *what's on 27 Rajab?* works. The kit calculates it from the kabeesa years, and it matches the dates ITS52 prints. The day starts at Maghrib, so in the evening it may already be the next one. For a miqaat, go by your jamaat's announcement.
+
+Not Bohra? `./kit install --no-bohra`, then `./kit restart`, takes this out.

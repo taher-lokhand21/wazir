@@ -21,6 +21,7 @@ WhatsApp and the web are already built in. Those six cover most of what people t
 | Work in a team chat | Slack or Microsoft Teams | "Anything I need to answer?" |
 | Sell things | Your customer list, such as HubSpot or Attio | "When did we last talk to them?" |
 | Run a business | Your books, such as QuickBooks or Xero | "Which invoices are late?" |
+| Have an [Al-Ishraaq](https://alishraaq.com) account | Al-Ishraaq | "Send me the Das Surat bayaan." [How](#al-ishraaq) |
 | Want to put pages online | Cloudflare | "Make an invite page and send me the link." [How](publish.md) |
 
 **Go slowly.** Add one when you catch yourself wishing for it. Every app adds instructions the model has to read: with 19 connected, each message carried about 19,800 tokens before you'd said anything, against 6,400 with none. Each one is also something a trick email could try to use.
@@ -57,6 +58,22 @@ It covers Gmail and Drive. It doesn't do Google Calendar.
 ```
 
 These need a Claude plan. For apps that aren't on that page, see [Skills and tools](skills.md).
+
+## Al-Ishraaq
+
+Your Al-Ishraaq account comes with your ITS number, so each person links their own. On the agent's Mac:
+
+```bash
+./kit alishraaq
+```
+
+The site opens. Sign in if it asks, and press **Allow**. The key goes in the Mac's Keychain, where the AI can't see it. All it can do is look things up in the Sahifa, up to 60 times a day.
+
+You get the Sahifa's own passages, the page they're printed on and a link to read the rest. No AI writes or shortens them: Wazir is only told which chapters were sent, and it's told never to give a ruling itself. For your own situation, ask your Aamil Saheb.
+
+Al-Ishraaq gets your question and doesn't log it. To pick the passages it sends the question, without your name, to an AI host that doesn't keep it.
+
+To unlink: `./kit alishraaq --off`, then **Disconnect** at [alishraaq.com/connect/wazir](https://alishraaq.com/connect/wazir).
 
 ## Chrome
 

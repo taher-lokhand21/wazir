@@ -241,7 +241,7 @@ def extras(cfg: Config) -> list[Check]:
                    Check("Voice notes", "warn", "need macOS 14 or newer on this Mac", "Update macOS in System Settings", "you") if too_old() else
                    Check("Voice notes", "warn", "the 1.6 GB download isn't finished", "./kit install", "agent"))
     if cfg.bohra and key_saved("sahifa"):
-        out.append(Check("Sahifa", "ok", "connected to Al-Ishraaq for Deen questions"))
+        out.append(Check("Al-Ishraaq", "ok", "your account is linked"))
     if cfg.cloudflare_account:
         out.append(Check("Cloudflare", "ok", "can publish pages") if key_saved("cloudflare") else
                    Check("Cloudflare", "bad", "the key is missing", "./kit key cloudflare", "you"))

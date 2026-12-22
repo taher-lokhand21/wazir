@@ -14,7 +14,7 @@
 | OpenRouter | OpenRouter, then whichever company hosts the model. You can require hosts that don't store prompts |
 | A model on your Mac ([local](local.md)) | Nowhere. Only what the tools themselves fetch, such as a web page |
 
-If you connect [Al-Ishraaq](deen.md), it gets the Deen questions you ask, and doesn't log them.
+Apps you link get what you ask of them. [Al-Ishraaq](apps.md#al-ishraaq), for one, gets your question and doesn't log it.
 
 This project has no server and collects nothing.
 

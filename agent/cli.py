@@ -334,8 +334,8 @@ def cmd_key(args) -> int:
     return 0 if ok else 1
 
 
-def cmd_sahifa(args) -> int:
-    """Let Wazir ask the Sahifa on Al-Ishraaq, with the owner's own sign-in."""
+def cmd_alishraaq(args) -> int:
+    """Link the owner's own Al-Ishraaq account, to look things up in the Sahifa."""
     if args.off:
         keys.forget("sahifa")
         say(f"This Mac's key is deleted. To cancel it on Al-Ishraaq too: {load_config().sahifa_url}/connect/wazir")
@@ -346,7 +346,7 @@ def cmd_sahifa(args) -> int:
         sys.exit("Run ./kit install first.")
     cfg = load_config()
     if not sahifa.switched_on(cfg):
-        say("Al-Ishraaq isn't taking questions from Wazir right now, or can't be reached. Try again another day.")
+        say("Al-Ishraaq can't be reached right now. Try again later.")
         return 1
     say("Opening Al-Ishraaq. Sign in with your ITS number if it asks, then press Allow.")
     try:
@@ -357,7 +357,7 @@ def cmd_sahifa(args) -> int:
     if not keys.save("sahifa", key):
         say("❌ Keychain didn't take the key. Try again.")
         return 1
-    say("✅ Connected. Text it a question, such as: what are the qasar rules?")
+    say("✅ Linked. Text it: send me the Das Surat bayaan")
     return 0
 
 
@@ -618,8 +618,8 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="./kit", description="Wazir, your own assistant on WhatsApp. Start with: ./kit install, then ./kit pair")
     sub = p.add_subparsers(dest="command", metavar="command", required=True)
 
-    def add(name, fn, text):
-        s = sub.add_parser(name, help=text, description=text)
+    def add(name, fn, text, *also):
+        s = sub.add_parser(name, help=text, description=text, aliases=also)
         s.set_defaults(fn=fn)
         return s
 
@@ -632,7 +632,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--chrome", action=argparse.BooleanOptionalAction, help="let it use Chrome")
     s.add_argument("--port", type=int, help="bridge port, if 8080 is taken")
     s.add_argument("--voice", action=argparse.BooleanOptionalAction, default=True, help="download the voice-note model now (default)")
-    s.add_argument("--bohra", action=argparse.BooleanOptionalAction, help="Misri dates and Deen questions from the Sahifa (default: on)")
+    s.add_argument("--bohra", action=argparse.BooleanOptionalAction, help="Misri dates and community words (default: on)")
     s = add("pair", cmd_pair, "link WhatsApp by scanning a code, then say hello")
     s.add_argument("--no-open", action="store_true", help="print the page address instead of opening it")
     s.add_argument("--wait", type=int, default=540, help="seconds to wait for the scan")
@@ -651,8 +651,7 @@ def main(argv: list[str] | None = None) -> int:
     s = add("key", cmd_key, "save a key in Keychain: openrouter, or cloudflare for publishing pages")
     s.add_argument("name", choices=["cloudflare", "openrouter"])
     s.add_argument("--account", help="which Cloudflare account, if the token sees several")
-    add("sahifa", cmd_sahifa, "answer Deen questions from the Sahifa, with your Al-Ishraaq sign-in").add_argument(
-        "--off", action="store_true", help="disconnect it")
+    add("alishraaq", cmd_alishraaq, "link your Al-Ishraaq account", "sahifa").add_argument("--off", action="store_true", help="unlink it")
     s = add("approvals", cmd_approvals, "see or change what it does by itself and what it asks about")
     s.add_argument("rule", nargs="?", help='a kind of action, or a tool: sends, "send_message(to=*@work.com)"')
     s.add_argument("effect", nargs="?", choices=list(policy.EFFECTS))

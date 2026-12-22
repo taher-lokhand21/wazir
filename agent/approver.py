@@ -273,7 +273,10 @@ def main() -> None:
             """For any question about Deen or fiqh: namaz, qasar, wuzu, roza, zakat, nikah, janaza, halal food and the like.
             Finds the passages in the Sahifa and sends them to the owner in the book's own words, with links. Pass the
             question as asked, in any language. Never answer such a question from your own knowledge."""
-            return sahifa.ask(cfg, question, keys.read("sahifa"), sender)
+            told = sahifa.ask(cfg, question, keys.read("sahifa"), sender)
+            if told.startswith(sahifa.TOLD):
+                state.set("passages_at", str(time.time()))       # the router lets a bare SENT pass only after this
+            return told
 
     if my_lane == "main":
         @server.tool(structured_output=False)
