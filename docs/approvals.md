@@ -6,7 +6,7 @@ Wazir gets on with things. It stops and asks on WhatsApp when a mistake would re
 |---|---|---|
 | `lookups` | Just does it | Read email, search a chat, check a calendar |
 | `other` | Just does it | Add an event, save a draft, label an email, edit a note |
-| `sends` | Asks | Message someone, reply, invite, share a file with a person |
+| `sends` | Asks | Message someone, reply, invite, share a file with a person, move an event (it may have guests) |
 | `deletes` | Asks | Delete an email, cancel a booking |
 | `money` | Asks | Pay, order, book |
 | `public` | Asks | Put a page online |
@@ -27,7 +27,7 @@ Reply y A7 or n A7 (you can add a reason), or always A7 to stop asking when it g
 - **`n A7 too formal`** doesn't, and tells it why.
 - **`always A7`** does it, and stops asking about *that tool to those exact people*. A message to Hasan and Mariyam together still asks. So does an email to Hasan.
 
-"Always" is offered for sends. Deletes, money, public pages, access and code come up every time, unless you write a rule yourself.
+"Always" is offered for sends when the request itself says who it goes to. Deletes, money, public pages, access and code come up every time, unless you write a rule yourself.
 
 Text **/approvals** to see your "always" answers, **/approvals off 2** to take one back, or **/approvals off** to take back all of them.
 
@@ -53,7 +53,7 @@ Each rule ends in one word:
 - **ask**: ask every time.
 - **deny**: never, and don't ask.
 
-When several of your rules fit, the strictest one wins. Your rules beat the "always" answers, and those beat the table. An `allow` with a person in it has to be true of everyone the action reaches; add one more person and it asks.
+When several of your rules fit, the strictest one wins. Your rules beat the "always" answers, and those beat the table. An `allow` with a person in it has to be true of everyone the action reaches, so one more person and it asks. An `ask` or `deny` with a person in it applies as soon as that person is anywhere on the list.
 
 They're saved in `~/.wazir/config.json` under `approvals`. A rule with a typo is refused, so it can't loosen anything by accident.
 

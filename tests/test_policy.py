@@ -22,9 +22,9 @@ def test_lookups_and_drafts_just_run(tool):
 
 
 @pytest.mark.parametrize("tool", [
-    C + "create_event", C + "update_event", G + "label_thread", G + "delete_draft", "mcp__gmail-mcp__archive_email", "mcp__gmail-mcp__mark_as_read",
+    C + "create_event", G + "label_thread", G + "delete_draft", "mcp__gmail-mcp__archive_email", "mcp__gmail-mcp__mark_as_read",
     "mcp__gmail-mcp__drive_upload", "mcp__gmail-mcp__sheets_write_values", "mcp__gmail-mcp__docs_batch_update", "mcp__notion__updatePage",
-    "mcp__claude_ai_Attio__create-note", "mcp__newthing__frobnicate", "mcp__gmail-mcp__remove_label"])
+    "mcp__claude_ai_Attio__create-note", "mcp__newthing__frobnicate", "mcp__wisprflow__edit_meeting_notes", "mcp__gmail-mcp__remove_label"])
 def test_everyday_changes_in_your_own_apps_just_run(tool):
     assert check(tool, {})[0] == "allow"
 
@@ -35,7 +35,12 @@ def test_everyday_changes_in_your_own_apps_just_run(tool):
     G + "trash_message", C + "delete_event", "mcp__gmail-mcp__drive_trash_file", "mcp__newthing__account_query_delete",
     "mcp__shop__placeOrder", "mcp__bank__requestSendMoney", "mcp__bank__pay_bill", "mcp__x__publish_page",
     "mcp__x__create_webhook", "mcp__x__add_forwarding_address", "mcp__gmail-mcp__add_account", "mcp__x__grant_role",
-    "mcp__x__get_password", "mcp__x__list_tokens", "mcp__cloudflare__execute", "mcp__db__execute_sql", "mcp__x__run_script", "mcp__newthing__get_and_send"])
+    "mcp__x__get_password", "mcp__x__list_tokens", "mcp__cloudflare__execute", "mcp__db__execute_sql", "mcp__x__run_script", "mcp__newthing__get_and_send",
+    # words that only a full list catches
+    "mcp__drive__create_shared_link", "mcp__drive__add_collaborator", "mcp__x__set_acl", "mcp__github__push_files", "mcp__github__merge_pull_request",
+    "mcp__github__create_issue", "mcp__crm__email_customer", "mcp__phone__create_sms", "mcp__x__make_link", C + "update_event", C + "move_event",
+    # a server named after the action doesn't hide it
+    "mcp__pay__pay_invoice", "mcp__send__send_card", "mcp__delete-it__delete_page"])
 def test_reaching_people_deleting_spending_access_and_code_wait_for_a_yes(tool):
     assert check(tool, {})[0] == "ask"
 
@@ -44,6 +49,43 @@ def test_an_event_with_guests_emails_them_so_it_asks():
     assert check(C + "create_event", {"title": "Dentist"})[0] == "allow"
     assert check(C + "create_event", {"title": "Dinner", "attendees": [{"email": "mary@example.invalid"}]})[0] == "ask"
     assert check(C + "update_event", {"addedAttendeeEmails": ["mary@example.invalid"]})[0] == "ask"
+
+
+def test_moving_an_event_asks_unless_the_call_says_no_guest_is_told():
+    assert check(C + "update_event", {"event_id": "e1", "start": "15:00"})[0] == "ask"
+    assert check(C + "update_event", {"event_id": "e1", "start": "15:00", "sendUpdates": "none"})[0] == "allow"
+    assert check(C + "update_event", {"event_id": "e1", "attendees": ["mary@example.invalid"], "sendUpdates": "none"})[0] == "ask"
+
+
+@pytest.mark.parametrize("sneaky", [
+    {"message_id": "m9"}, {"in_reply_to": "m9"}, {"draft_id": "d1"}, {"room": "general"}, {"phone_number": "447700900000"}])
+def test_always_and_people_rules_need_to_know_everyone_it_reaches(sneaky):
+    plain, more = {"to": "ann@work.example", "body": "hi"}, {"to": "ann@work.example", "body": "hi", **sneaky}
+    rules = read_rules({"send_message(to=*@work.example)": "allow"})
+    assert always_for(G + "send_message", plain) == ["ann@work.example"] and always_for(G + "send_message", more) == []
+    assert check(G + "send_message", plain, rules=rules)[0] == "allow" and check(G + "send_message", more, rules=rules)[0] == "ask"
+
+
+@pytest.mark.parametrize("to", [
+    "Ann <ann@work.example> evil@example.invalid", "evil@example.invalid <ann@work.example>", "<evil@example.invalid> ann@work.example",
+    "ann@work.example evil@example.invalid", "Ann <ann@work.example> <evil@example.invalid>", '"ann@work.example" <evil@example.invalid>'])
+def test_an_address_hiding_beside_another_is_never_waved_through(to):
+    rules = read_rules({"send_message(to=*@work.example)": "allow"})
+    assert check(G + "send_message", {"to": to}, rules=rules)[0] == "ask" and always_for(G + "send_message", {"to": to}) == []
+    assert "evil@example.invalid" in people({"to": to})
+    assert check(G + "send_message", {"to": to}, rules=read_rules({"send_message(to=evil@*)": "deny"}))[0] == "deny"
+
+
+def test_a_rule_that_blocks_someone_looks_in_every_field():
+    rules = read_rules({"send_message(to=*@rival.example)": "deny", "sends": "allow"})
+    for field in ("to", "cc", "bcc", "recipients"):
+        assert check(G + "send_message", {"to": "ann@work.example", field: "bob@rival.example"}, rules=rules)[0] == "deny"
+    assert check(G + "send_message", {"to": "ann@work.example"}, rules=rules)[0] == "allow"
+
+
+def test_a_public_link_is_refused_whatever_the_tool_is_called():
+    for tool in ("share_file", "create_shared_link", "set_visibility", "update_access"):
+        assert check(f"mcp__drive__{tool}", {"type": "anyone"}, rules=read_rules({"*": "allow"}))[0] == "deny"
 
 
 # the owner's own rules

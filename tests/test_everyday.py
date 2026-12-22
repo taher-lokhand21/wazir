@@ -304,6 +304,12 @@ def installed(tmp_path, monkeypatch):
     return tmp_path / "home"
 
 
+def test_the_owner_sees_all_of_a_scheduled_job(state, sender):
+    task = "Check the school email. " * 55 + "THE END"
+    assert "is set" in plan(state, sender, "every day at 08:00", task)
+    assert task in sender.sent[-1]
+
+
 def test_the_owner_can_change_and_drop_rules(installed, capsys):
     from agent import cli
     from agent.config import load_raw

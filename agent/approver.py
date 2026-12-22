@@ -229,7 +229,7 @@ def plan(state: State, sender, when: str, task: str, clock=time.time) -> str:
         return str(e)
     n = state.add_schedule(rule, task, first)
     # The owner hears about every schedule from the kit itself, so nothing can slip one in unseen.
-    if not sender.send(f"⏰ Scheduled ({n}): {rule}\n\"{task[:500]}\"\nFirst run {schedule.spoken(first)}. */schedules off {n}* cancels it."):
+    if not sender.send(f"⏰ Scheduled ({n}): {rule}\n\"{task}\"\nFirst run {schedule.spoken(first)}. */schedules off {n}* cancels it."):
         state.drop_schedule(n)
         return "The owner couldn't be told about it, so nothing was scheduled."
     return f"Schedule {n} is set, first run {schedule.spoken(first)}. The owner has been told; no need to repeat the details."

@@ -40,14 +40,17 @@ READ = set("""get list search read find fetch query view show check lookup descr
 resolve browse download recall recent""".split())
 MONEY = set("pay payment transfer purchase buy order checkout book reserve donate tip refund payout wire".split())
 ACCESS = set("""grant revoke permission permissions sharing webhook webhooks forwarding filter filters token tokens credential
-credentials password passwords secret secrets role roles delegate""".split())
-PUBLIC = set("publish deploy".split())
+credentials password passwords secret secrets role roles delegate shared collaborator collaborators acl access admin
+owner ownership visibility""".split())
+PUBLIC = set("publish deploy push merge".split())
 CODE = set("execute exec eval".split())
 DELETE = set("delete trash remove purge wipe clear drop destroy cancel unsubscribe".split())
-SEND = set("send reply forward post share invite respond rsvp comment tweet call message notify submit".split())
+SEND = set("send reply forward post share invite respond rsvp comment tweet call message notify submit sms dm broadcast announce".split())
+SEND_FIRST = set("email mail text ping".split())       # a verb only in front: email_customer sends, archive_email doesn't
 # After a lookup verb these are things to read: get_message, list_orders, get_permission.
 NOUNS = set("""message call comment post order book share payment payout transfer refund permission permissions sharing webhook
-webhooks filter filters role roles draft label assign import""".split())
+webhooks filter filters role roles draft label assign import shared collaborator collaborators acl access admin owner
+ownership visibility push merge sms dm schedule run""".split())
 CHANGE = MONEY | ACCESS | PUBLIC | CODE | DELETE | SEND | set("""unshare archive create update edit write append insert move
 rename copy accept decline request run upload merge schedule add set upsert assign label unlabel mark react join leave
 start stop pause resume approve sign import sync disconnect connect replace batch modify change save reset enable disable
@@ -58,6 +61,10 @@ APPS = set("gmail calendar drive sheets docs slides slack notion github outlook 
 PEOPLE = ("to", "cc", "bcc", "recipient", "recipients", "attendees", "guests", "invitees", "chat_jid", "jid", "phone", "email",
           "emails", "emailaddress", "channel", "channel_id", "conversation_id", "user_id", "username", "target")
 THREAD = ("thread_id", "threadid", "thread_ts")
+# Fields that can't change who an action reaches. Any other one (message_id, draft_id, room...) might, so then there is
+# no "always" and no rule about people can loosen it.
+HARMLESS = set("""start end date time timezone time_zone start_time end_time starttime endtime location all_day allday format
+parse_mode mimetype mime_type attachments attachment file files path media_path filename file_name language priority""".split())
 TEXT_FIELDS = {"body", "text", "message", "content", "subject", "caption", "html", "htmlbody", "description", "title", "summary", "account"}
 
 _ASK_SHELL = re.compile(
@@ -114,18 +121,22 @@ def verbs(tool: str) -> list[str]:
 def lookup_only(tool: str) -> bool:
     """True when the name leads with a lookup verb and no other word suggests a change."""
     w = verbs(tool)
-    return bool(w) and w[0] in READ and not set(w[1:]) & (CHANGE - NOUNS)
+    if not w or w[0] not in READ:
+        return False
+    rest = words(tool)
+    rest.remove(w[0])
+    return not set(rest) & (CHANGE - NOUNS)
 
 
 def kind(tool: str, tool_input: dict | None = None) -> str:
     """Which row of DEFAULTS an app tool falls under."""
     if lookup_only(tool):
         return "lookups"
-    w = verbs(tool)
-    have = set(w)
+    have = set(words(tool))                        # the whole name: a server called "pay" doesn't hide pay_invoice
+    first = verbs(tool)[:1]
     if have & MONEY or {"send", "money"} <= have or {"request", "money"} <= have:
         return "money"
-    if have & ACCESS or (have & {"add", "create", "remove", "delete", "invite"} and have & {"account", "user", "member", "key"}):
+    if have & ACCESS or (have & {"link", "links"} and have & {"create", "generate", "make", "enable"}) or (have & {"add", "create", "remove", "delete", "invite"} and have & {"account", "user", "member", "key"}):
         return "access"
     if have & PUBLIC:
         return "public"
@@ -136,9 +147,23 @@ def kind(tool: str, tool_input: dict | None = None) -> str:
     if have & DELETE:
         return "deletes"
     guests = any(v and re.search(r"attendee|guest|invitee", k, re.IGNORECASE) for k, v in (tool_input or {}).items())
-    if have & SEND or guests:                      # an event with guests emails them
+    if have & SEND or guests or set(first) & SEND_FIRST:           # an event with guests emails them
         return "sends"
+    if have & {"issue", "issues", "pull", "pr", "ticket", "tickets"}:
+        return "sends"                             # the rest of the project hears about these
+    if have & {"event", "events", "meeting"} and have & {"update", "move", "edit", "change", "patch", "modify", "reschedule"} \
+            and not have & {"note", "notes"} and not quiet(tool_input or {}):
+        return "sends"                             # it may have guests already, and the call doesn't say
     return "other"
+
+
+def quiet(tool_input: dict) -> bool:
+    """The call itself says no guest is told."""
+    return any(re.search(r"send_?updates|notif", k, re.IGNORECASE) and (v is False or str(v).lower() in ("none", "false"))
+               for k, v in tool_input.items())
+
+
+UNCLEAR = "(someone I can't make out)"
 
 
 def flat(value) -> list[str]:
@@ -150,8 +175,13 @@ def flat(value) -> list[str]:
         return [x for v in value for x in flat(v)]
     out = []
     for part in re.split(r"[,;\n]", "" if value is None else str(value)):
-        m = re.search(r"<([^<>]+)>", part)
-        part = (m[1] if m else part).strip().lower()
+        part = part.strip().lower()
+        if "<" in part or ">" in part or part.count("@") > 1 or re.search(r"@\S*\s", part):
+            m = re.fullmatch(r"[^<>@]*<([^<>\s]+)>", part)
+            if not m:                              # two addresses, or one hiding in the name: count them all, trust none
+                out += [*re.findall(r"[^\s<>\"'()]+@[^\s<>\"'()]+", part), UNCLEAR]
+                continue
+            part = m[1]
         if part:
             out.append(re.sub(r"^\+?(\d{7,15})(@s\.whatsapp\.net)?$", r"\1", part))
     return out
@@ -172,6 +202,17 @@ def people(tool_input: dict) -> list[str]:
         elif name not in TEXT_FIELDS:
             found |= {v for v in flat(value) if _ADDRESS.fullmatch(v)}
     return sorted(found | threads)                 # a reply with someone added reaches the thread and them
+
+
+def understood(tool_input: dict) -> bool:
+    """Whether people() can account for everyone this reaches."""
+    for key, value in tool_input.items():
+        name = key.lower()
+        if value in (None, "", [], {}) or isinstance(value, bool) or name in PEOPLE or name in THREAD or name in TEXT_FIELDS \
+                or name in HARMLESS or re.search(r"attendee|guest|invitee|recipient", name):
+            continue
+        return False
+    return UNCLEAR not in people(tool_input)
 
 
 _RULE = re.compile(r"(?P<name>[^()]+?)(?:\((?P<arg>[^=()]+)=(?P<glob>.*)\))?")
@@ -199,8 +240,12 @@ def matches(rule: str, tool: str, tool_input: dict, effect: str) -> bool:
     values = [v for k, v in tool_input.items() if k.lower() == arg]
     values = flat(values) or [""]
     if effect == "allow":                          # to loosen, it has to hold for everyone the call reaches
-        everyone = people(tool_input) if arg in PEOPLE else values
-        return bool(everyone) and all(fnmatchcase(v, glob) for v in everyone)
+        if arg not in PEOPLE:
+            return all(fnmatchcase(v, glob) for v in values)
+        everyone = people(tool_input)
+        return bool(everyone) and understood(tool_input) and all(fnmatchcase(v, glob) for v in everyone)
+    if arg in PEOPLE:                              # to tighten, anyone it reaches is enough, whichever field they're in
+        values = values + people(tool_input)
     return any(fnmatchcase(v, glob) for v in values)
 
 
@@ -268,7 +313,7 @@ def check(tool: str, tool_input: dict, bridge_port: int = 0, mode: str = "", rul
 
 def have_public_link(tool: str, tool_input: dict) -> bool:
     w = set(words(tool))
-    return bool(w & {"share", "permission", "permissions", "sharing"}) and \
+    return bool(w & {"share", "shared", "permission", "permissions", "sharing", "link", "links", "access", "visibility"}) and \
         re.search(r'"(anyone|public|anyonewithlink|anyone_with_link)"', json.dumps(tool_input).lower()) is not None
 
 
@@ -278,7 +323,7 @@ def always_for(tool: str, tool_input: dict, rules: dict[str, str] | None = None)
     if not tool.startswith("mcp__") or tool.startswith((f"mcp__{OWN_SERVER}__", CHROME)) or kind(tool, tool_input) != "sends":
         return []
     effect, _, own = app_rule(tool, tool_input, rules or {})
-    return people(tool_input) if effect == "ask" and not own else []
+    return people(tool_input) if effect == "ask" and not own and understood(tool_input) else []
 
 
 def warning(tool: str, tool_input: dict | None = None) -> str:
