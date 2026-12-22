@@ -50,7 +50,7 @@ SEND_FIRST = set("email mail text ping".split())       # a verb only in front: e
 # After a lookup verb these are things to read: get_message, list_orders, get_permission.
 NOUNS = set("""message call comment post order book share payment payout transfer refund permission permissions sharing webhook
 webhooks filter filters role roles draft label assign import shared collaborator collaborators acl access admin owner
-ownership visibility push merge sms dm schedule run""".split())
+ownership visibility sms dm""".split())
 CHANGE = MONEY | ACCESS | PUBLIC | CODE | DELETE | SEND | set("""unshare archive create update edit write append insert move
 rename copy accept decline request run upload merge schedule add set upsert assign label unlabel mark react join leave
 start stop pause resume approve sign import sync disconnect connect replace batch modify change save reset enable disable
@@ -125,7 +125,10 @@ def lookup_only(tool: str) -> bool:
         return False
     rest = words(tool)
     rest.remove(w[0])
-    return not set(rest) & (CHANGE - NOUNS)
+    if "merge" in rest and {"request", "requests"} & set(rest):
+        rest.remove("merge")                       # GitLab's name for a pull request
+    joined = {"and", "then", "or"} & set(rest)     # get_and_share does two things, so its nouns are verbs
+    return not set(rest) & (CHANGE if joined else CHANGE - NOUNS)
 
 
 def kind(tool: str, tool_input: dict | None = None) -> str:
@@ -158,9 +161,11 @@ def kind(tool: str, tool_input: dict | None = None) -> str:
 
 
 def quiet(tool_input: dict) -> bool:
-    """The call itself says no guest is told."""
-    return any(re.search(r"send_?updates|notif", k, re.IGNORECASE) and (v is False or str(v).lower() in ("none", "false"))
-               for k, v in tool_input.items())
+    """The call itself says no guest is told, in a field whose meaning we know, and nothing else in it disagrees."""
+    says = {re.sub(r"[^a-z]", "", k.lower()): v for k, v in tool_input.items()
+            if re.search(r"send.?updates|notif", k, re.IGNORECASE)}
+    return bool(says) and set(says) <= {"sendupdates", "sendnotifications", "notificationlevel", "notifyguests", "notifyattendees"} \
+        and all(v is False or (isinstance(v, str) and v.lower() in ("none", "false")) for v in says.values())
 
 
 UNCLEAR = "(someone I can't make out)"
@@ -177,7 +182,7 @@ def flat(value) -> list[str]:
     for part in re.split(r"[,;\n]", "" if value is None else str(value)):
         part = part.strip().lower()
         if "<" in part or ">" in part or part.count("@") > 1 or re.search(r"@\S*\s", part):
-            m = re.fullmatch(r"[^<>@]*<([^<>\s]+)>", part)
+            m = re.fullmatch(r"[^<>@]*<([^<>\s@:]+(?:@[^<>\s@:]+)?)>", part)
             if not m:                              # two addresses, or one hiding in the name: count them all, trust none
                 out += [*re.findall(r"[^\s<>\"'()]+@[^\s<>\"'()]+", part), UNCLEAR]
                 continue

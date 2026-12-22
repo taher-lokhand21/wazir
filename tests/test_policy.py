@@ -16,7 +16,7 @@ G, C, W = "mcp__claude_ai_Gmail__", "mcp__claude_ai_Google_Calendar__", "mcp__wh
     W + "list_messages", W + "get_direct_chat_by_contact", W + "download_media", "mcp__claude_ai_Slack__slack_read_channel",
     "mcp__wazir__send_me_file", "mcp__notion__getPage", "mcp__gmail-mcp__search_emails", "mcp__gmail-mcp__get_thread",
     "mcp__gmail-mcp__draft_email", "mcp__gmail-mcp__draft_reply", "mcp__gmail-mcp__drive_search", "mcp__gmail-mcp__drive_read",
-    "mcp__shop__get_order", "mcp__bank__list_payment", "mcp__x__get_permission", "mcp__x__read_comment", "mcp__gmail-mcp__sheets_read_values", "mcp__gmail-mcp__docs_get", "mcp__gmail-mcp__slides_get", "mcp__gmail-mcp__list_drafts"])
+    "mcp__gitlab__list_merge_requests", "mcp__github__get_workflow_run", "mcp__shop__get_order", "mcp__bank__list_payment", "mcp__x__get_permission", "mcp__x__read_comment", "mcp__gmail-mcp__sheets_read_values", "mcp__gmail-mcp__docs_get", "mcp__gmail-mcp__slides_get", "mcp__gmail-mcp__list_drafts"])
 def test_lookups_and_drafts_just_run(tool):
     assert check(tool, {})[0] == "allow"
 
@@ -39,6 +39,7 @@ def test_everyday_changes_in_your_own_apps_just_run(tool):
     # words that only a full list catches
     "mcp__drive__create_shared_link", "mcp__drive__add_collaborator", "mcp__x__set_acl", "mcp__github__push_files", "mcp__github__merge_pull_request",
     "mcp__github__create_issue", "mcp__crm__email_customer", "mcp__phone__create_sms", "mcp__x__make_link", C + "update_event", C + "move_event",
+    "mcp__x__get_and_share", "mcp__x__fetch_then_call", "mcp__x__get_and_run_script", "mcp__x__check_and_merge", "mcp__x__find_and_push",
     # a server named after the action doesn't hide it
     "mcp__pay__pay_invoice", "mcp__send__send_card", "mcp__delete-it__delete_page"])
 def test_reaching_people_deleting_spending_access_and_code_wait_for_a_yes(tool):
@@ -55,6 +56,8 @@ def test_moving_an_event_asks_unless_the_call_says_no_guest_is_told():
     assert check(C + "update_event", {"event_id": "e1", "start": "15:00"})[0] == "ask"
     assert check(C + "update_event", {"event_id": "e1", "start": "15:00", "sendUpdates": "none"})[0] == "allow"
     assert check(C + "update_event", {"event_id": "e1", "attendees": ["mary@example.invalid"], "sendUpdates": "none"})[0] == "ask"
+    for odd in ({"disable_notifications": False}, {"sendUpdates": "none", "notifyGuests": True}, {"sendUpdates": "all"}, {"notif_sound": "none"}, {"sendUpdates": None}):
+        assert check(C + "update_event", {"event_id": "e1", **odd})[0] == "ask"
 
 
 @pytest.mark.parametrize("sneaky", [
@@ -68,11 +71,11 @@ def test_always_and_people_rules_need_to_know_everyone_it_reaches(sneaky):
 
 @pytest.mark.parametrize("to", [
     "Ann <ann@work.example> evil@example.invalid", "evil@example.invalid <ann@work.example>", "<evil@example.invalid> ann@work.example",
-    "ann@work.example evil@example.invalid", "Ann <ann@work.example> <evil@example.invalid>", '"ann@work.example" <evil@example.invalid>'])
+    "ann@work.example evil@example.invalid", "Ann <evil@example.invalid@work.example>", "Ann <ann@work.example> <evil@example.invalid>", '"ann@work.example" <evil@example.invalid>'])
 def test_an_address_hiding_beside_another_is_never_waved_through(to):
     rules = read_rules({"send_message(to=*@work.example)": "allow"})
     assert check(G + "send_message", {"to": to}, rules=rules)[0] == "ask" and always_for(G + "send_message", {"to": to}) == []
-    assert "evil@example.invalid" in people({"to": to})
+    assert any(who.startswith("evil@example.invalid") for who in people({"to": to}))
     assert check(G + "send_message", {"to": to}, rules=read_rules({"send_message(to=evil@*)": "deny"}))[0] == "deny"
 
 
