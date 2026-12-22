@@ -47,7 +47,8 @@ CODE = set("execute exec eval".split())
 DELETE = set("delete trash remove purge wipe clear drop destroy cancel unsubscribe".split())
 SEND = set("send reply forward post share invite respond rsvp comment tweet call message notify submit sms dm broadcast announce".split())
 CROWD = set("""attendee attendees guest guests participant participants invitee invitees campaign campaigns newsletter""".split())
-FETCH = set("fetch request http scrape crawl navigate open extract visit goto load render screenshot preview unfurl".split())
+FETCH = set("""fetch request http scrape crawl navigate open extract visit goto load render screenshot preview unfurl browse download resolve
+url web webpage website page contents""".split())
 SEND_FIRST = set("email mail text ping".split())       # a verb only in front: email_customer sends, archive_email doesn't
 # After a lookup verb these are things to read: get_message, list_orders, get_permission.
 NOUNS = set("""message call comment post order book share payment payout transfer refund charge charges withdrawal deposit donation
@@ -133,29 +134,44 @@ def joined(w: list[str]) -> bool:
     return bool({"and", "then", "or"} & set(w))
 
 
-_SQL_CHANGE = re.compile(r"\b(insert\s+(\w+\s+)?into|replace\s+into|merge\s+into|update\s+\S+\s+(\w+\s+)?set|delete\s+from|truncate|(drop|alter|create)\s+"
-                         r"((or|replace|temp|temporary|unique|materialized|external|virtual|recursive|unlogged|force|foreign)\s+){0,3}(table|view|index|database|schema|role|user|function|trigger|policy)|grant\s+\w+|call\s+[\w.]+\s*\(|"
-                         r"(pg|lo|xp)_\w+\s*\(|dblink\w*\s*\(|setval\s*\()", re.IGNORECASE)
+DATABASE = set("""sql database databases db warehouse table tables rows bigquery postgres postgresql sqlite mysql mariadb snowflake redshift
+clickhouse duckdb motherduck databricks supabase neon planetscale turso d1 mongo mongodb neo4j metabase""".split())
 _SQL_READ = {"select", "with", "show", "explain", "describe", "desc", "values"}
 _SQL_VERB = _SQL_READ | set("""insert update delete replace merge upsert truncate drop alter create grant revoke call exec execute do copy vacuum
-attach detach pragma set begin start commit rollback load import export unload refresh reindex analyze use lock rename comment optimize declare""".split())
-DATABASE = {"sql", "database", "databases", "db", "warehouse", "bigquery", "postgres", "sqlite", "mysql"}
+attach detach pragma set begin start commit rollback load import export unload refresh reindex analyze use lock rename comment optimize declare
+match unwind foreach""".split())
+_SQL_WRITE = re.compile(r"\b(insert|update|delete|merge|upsert|truncate|drop|alter|create|grant|revoke|call|exec|execute|copy|into|analyze)\b|\breplace\b(?!\s*\()", re.I)
+# What may stand in front of a bracket in a plain read. Any other name could be a function that does something.
+_SQL_CALLS = set("""select from where and or not in as on using over by when then else case values exists any all some union except intersect
+join having filter within partition limit offset distinct between like is with array struct interval count sum avg min max median stddev
+variance coalesce nullif ifnull nvl if iff greatest least cast try_cast convert round floor ceil ceiling abs mod power sqrt lower upper trim
+ltrim rtrim length len substr substring left right concat concat_ws replace split_part position strpos regexp_replace regexp_extract format
+to_char to_date to_timestamp date datetime time timestamp now current_date current_timestamp date_trunc date_part date_add date_sub datediff
+date_diff dateadd extract year month week day hour minute strftime julianday row_number rank dense_rank ntile lag lead first_value last_value
+string_agg group_concat array_agg json_extract json_agg json_build_object unnest rollup cube varchar char decimal numeric""".split())
+_SQL_IN_WORDS = re.compile(r"\b(insert\s+into|update\s+\S+\s+set|delete\s+from|(drop|alter|create)\s+(table|view|index|database|schema|user|function))\b"
+                           r"|^[\s;(]*(exec(ute)?\s+\w|do\s+\$|copy\s+\S+\s+(to|from)\b|vacuum\b|pragma\b|attach\b|truncate\b|select\b.*\binto\b)", re.I | re.S)
+
+
+def one_plain_read(text: str) -> bool:
+    """A single statement that can only look. Whatever this can't follow, such as a comment or an odd quote, doesn't count."""
+    if re.search(r"--|/\*|#|\\|\$\$", text):
+        return False
+    text = re.sub(r"'[^']*'|\"[^\"]*\"|`[^`]*`", " x ", text)
+    return not re.search(r"['\"`]|;\s*\S", text) and not _SQL_WRITE.search(text) and all(
+        f.lower() in _SQL_CALLS or re.search(rf"\b{f}\s*\([\w\s,]*\)\s+as\s*\(", text, re.I) for f in re.findall(r"(\w+)\s*\(", text))
 
 
 def changes_data(tool: str, tool_input: dict) -> bool:
-    """A "query" is whatever its text says. Anything that isn't one plain read counts as a change."""
-    have = set(words(tool))
+    """A "query" is whatever its text says. For a database, anything but one plain read counts as a change."""
+    name, server = words(tool), set(words(tool.split("__")[1])) if tool.count("__") >= 2 else set()
     for key, value in entries(tool_input):
-        strict = bool(have & DATABASE) or key in ("sql", "statement", "statements")
-        if not strict and "query" not in have:
-            continue
+        database = bool((set(name) | server) & DATABASE) or name == ["query"] or key in ("sql", "statement", "statements")
         for v in scalars(value):
-            bare = re.sub(r"/\*.*?\*/", " ", v, flags=re.DOTALL)
-            if "/*!" in v or any(_SQL_CHANGE.search(t) for t in (v, bare, re.sub(r"(--|#)[^\n]*", " ", bare))):
+            first = re.search(r"[a-z]+", re.sub(r"/\*!?\d*|\*/|--[^\n]*\n", " ", v), re.I)
+            if database and "/*" in v or database and first and first[0].lower() in _SQL_VERB and (first[0].lower() not in _SQL_READ or not one_plain_read(v)):
                 return True
-            first = re.match(r"[\s;(]*(?:(?:/\*.*?\*/|--[^\n]*\n)[\s;(]*)*([a-z]+)", v, re.IGNORECASE | re.DOTALL)
-            odd = re.search(r"--|/\*|;\s*\S", v)              # a comment or a second statement can hide the part that matters
-            if first and first[1].lower() in _SQL_VERB and (odd or strict and (first[1].lower() not in _SQL_READ or re.search(r"\binto\b", v, re.IGNORECASE))):
+            if "query" in name and any(_SQL_IN_WORDS.search(t) for t in (v, re.sub(r"/\*.*?\*/|--[^\n]*", " ", v, flags=re.S))):
                 return True
     return False
 
@@ -213,7 +229,7 @@ def kind(tool: str, tool_input: dict | None = None, mine: frozenset[str] = froze
     given = tool_input or {}
     have = set(words(tool))                        # the whole name: a server called "pay" doesn't hide pay_invoice
     if lookup_only(tool, given):
-        return "sends" if carries(given) else "lookups"
+        return "sends" if carries(tool, given) else "lookups"
     first = words(tool) if joined(words(tool)) else verbs(tool)[:1]
     if have & MONEY or {"send", "money"} <= have or {"request", "money"} <= have or {"check", "out"} <= have or {"shipping", "label"} <= have:
         return "money"
@@ -241,24 +257,24 @@ def kind(tool: str, tool_input: dict | None = None, mine: frozenset[str] = froze
     if have & {"event", "events", "meeting"} and have & {"update", "move", "edit", "change", "patch", "modify", "reschedule"} \
             and not have & {"note", "notes"} and not quiet(given):
         return "sends"                             # it may have guests already, and the call doesn't say
-    if places(given, mine) or carries(given) and have & FETCH:
+    if places(given, mine) or have & FETCH and carries(tool, given):
         return "sends"
     return "other"
 
 
-def carries(tool_input: dict) -> bool:
+_WEB_PLACE = re.compile(r"\S*://\S*|//\S+|[\w-]+(\.[\w-]+)+(:\d+)?([/?#]\S*)?|\d{6,}|0x[0-9a-f]+", re.I)
+
+
+def carries(tool: str, tool_input: dict) -> bool:
     """A web request with room for the owner's information: a long or odd address, or something posted to it."""
     found = list(entries(tool_input))
-    urls = []
-    for k, x in found:
-        for v in scalars(x):
-            if "://" in v and k not in TEXT_FIELDS and k not in ("query", "q"):
-                urls.append(v)
-            elif re.search(r"url|uri|href|link|site|domain|host", k) and re.search(r"[./]", v):          # the tool adds the https:// itself
-                urls.append("https://" + v.lstrip("/"))
+    fetches = bool(set(words(tool)) & FETCH)
+    urls = [v if "://" in v else "https://" + v.lstrip("/") for k, x in found for v in scalars(x)
+            if _WEB_PLACE.fullmatch(v) and (fetches or re.search(r"url|uri|href|link|site|domain|host", k) or "://" in v and k not in TEXT_FIELDS | {"query", "q"})
+            and not (v.isdigit() and not re.search(r"url|uri|host", k))]
     posts = any(v and k in ("body", "data", "json", "form", "headers", "payload", "params") for k, v in found) or any(
         k == "method" and str(v).upper() not in ("GET", "HEAD") for k, v in found)
-    return bool(urls) and (posts or not all(plain_address(u) for u in urls))
+    return posts and (bool(urls) or bool(set(words(tool)) & {"http", "request"})) or not all(plain_address(u) for u in urls)
 
 
 def quiet(tool_input: dict) -> bool:

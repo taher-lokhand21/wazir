@@ -54,7 +54,7 @@ def new_ids(tool_input: dict, response) -> list[str]:
                 name = re.sub(r"[^a-z]", "", str(key).lower())
                 if name in ID_FIELDS and isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{25,80}", v):
                     found.add(v)
-                elif name in WRAPPERS and isinstance(v, dict):
+                elif name in WRAPPERS and isinstance(v, dict) or name == "result" and isinstance(v, str):      # how a text answer arrives
                     look(v, depth + 1)
     look(response)
     return [i for i in found if i not in asked] if len(found) == 1 else []
