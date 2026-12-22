@@ -125,7 +125,7 @@ Text **/help** for the short list of commands, **/stop** to stop it mid-task, or
 - **[Reach it from your main computer](docs/main-computer.md).** Free with Tailscale. Your main Claude can then look after it for you.
 - **[Give it your skills and tools](docs/skills.md).** Bring over what you already use in Claude Code.
 - **[Let it put pages online](docs/publish.md).** Text it an idea, get back a link. Free with Cloudflare.
-- **[Run it fully local](docs/local.md).** Nothing leaves your Mac. On an 8 GB Mac the best model we found got about half our test requests right, at 2½ minutes each. From 32 GB it gets most of them right.
+- **[Run it fully local](docs/local.md).** Nothing leaves your Mac. With 32 GB of memory, the best local models got everyday requests right nearly as often as Claude in our blind test, and fell well behind on longer jobs. On an 8 GB Mac the best one got about half right, at 2½ minutes each.
 
 ## If something's wrong
 

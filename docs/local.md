@@ -2,7 +2,7 @@
 
 Wazir can run on a model that lives on your Mac. [Ollama](https://ollama.com) runs the model, and [OpenCode](https://opencode.ai), an open-source cousin of Claude Code, drives it. Nothing you text it goes to an AI company. It costs nothing beyond electricity.
 
-**It will be slower and wrong more often.** A model small enough for a laptop is a different class of thing from Claude. We ran both on the same real tasks; [the results are below](#how-much-worse-is-it). Try it on a few things you would actually ask before you rely on it.
+**How good it is depends on your Mac's memory.** We ran 18 local setups and Claude on real requests and graded every answer blind ([the benchmark](#the-benchmark)). On a Mac with 32 GB or more, the best local models got everyday lookups and messages right nearly as often as Claude, and took longer. On longer jobs, like planning a day from web pages or going through a week of email, they fell well behind. On an 8 GB Mac, the best one got about half of everyday requests right and took minutes each. Try it on a few things you'd ask it before you rely on it.
 
 ## Set it up
 
@@ -13,7 +13,7 @@ Wazir can run on a model that lives on your Mac. [Ollama](https://ollama.com) ru
 That one command:
 
 1. Installs Ollama and OpenCode with [Homebrew](https://brew.sh), if they're missing. Without Homebrew it tells you where to get them.
-2. Picks the model that did best in our tests for your Mac's memory ([table below](#which-model-fits)) and downloads it: 4 GB, or 23 GB on a big Mac. Give it time.
+2. Picks the model that did best in our tests for your Mac's memory ([table below](#which-model-fits)) and downloads it: 4 to 19 GB. Give it time.
 3. Starts its own copy of Ollama in the background, with enough room for the agent's instructions. The Ollama app's default room, about 4,000 tokens, is too small, so the kit doesn't share it. Models you've already downloaded are reused.
 4. Restarts Wazir on the new model.
 
@@ -21,14 +21,49 @@ To pick a model yourself: `./kit brain local --model NAME`, with any name from [
 
 ## Which model fits
 
-| Your Mac's memory | Model the kit picks | Download | In our test |
+Memory has to hold macOS, the model, and the conversation. A model that doesn't fit makes the Mac swap to disk, and everything crawls. Scores below are from the 8-request screening set, out of 16, where Claude Opus scored 15. Each number is one run.
+
+### 8 to 23 GB
+
+The kit picks **`qwen3.5:4b`** (4 GB). It scored 8 or 9, and took about 2½ minutes a request on an 8 GB M1 Air. Nothing small did better:
+
+| Model | Download | Score | Median time on the 8 GB Air |
 |---|---|---|---|
-| 8 to 31 GB | `qwen3.5:4b` | 4 GB | About half right, at 2½ minutes a request on an 8 GB M1 |
-| 32 GB or more | `qwen3.6:35b` | 23 GB | Most requests right, at under a minute. It only wakes about 3B of itself per word, so it's quicker than its size |
+| `qwen3.5:4b` (the kit's pick) | 4 GB | 8, 8, 9, 9 | 2 min 34 s |
+| `qwen3.5:4b` with thinking off | 4 GB | 3, 9 | 1 min 38 s |
+| `lfm3` | 1.7 GB | 6 | |
+| `qwen3.5:9b` (needs 16 GB) | 6.6 GB | 5 | |
+| `gemma4:e2b-it-qat` | 4.3 GB | 4, 6 | 1 min 10 s |
+| `bonsai-2` | 3.2 GB | 4 | |
+| `ministral-3:3b` | 3 GB | 3 | |
+| `qwen3:4b-instruct`, `granite4:3b-h`, `granite4:7b-a1b-h` | 2 to 4 GB | 1 each | |
 
-Memory has to hold macOS, the model, and the conversation. A model that doesn't fit makes the Mac swap to disk, and everything crawls.
+The 9B Qwen did worse than the 4B, so a 16 GB Mac gets the 4B too. Thinking off is faster and less reliable; to trade answers for speed, add `"local_reasoning": "none"` to `~/.wazir/config.json` and run `./kit restart`.
 
-We tried a dozen models small enough for 8 GB ([below](#what-we-tried-on-an-8-gb-mac)) and nothing beat `qwen3.5:4b`. The 9B Qwen did worse on our requests than the 4B, so the kit doesn't pick it for 16 GB Macs. `qwen4:35b-a3b` (37 GB) is newer than the 35B the kit picks; we haven't tested it.
+### 24 to 31 GB
+
+The kit picks **`gemma4:26b-a4b-it-qat`** (16 GB). It scored 10 and 12. The 27B Qwen below needs more room than a 24 GB Mac has after macOS. We timed Gemma on the 64 GB Pro only, at 40 to 58 seconds a request; a 24 GB Mac with an older chip will be slower.
+
+### 32 GB or more
+
+The kit picks **`qwen3.6:27b`** (19 GB). It tied for the best screening score of any local model and leaves room on a 32 GB Mac.
+
+| Model | Download | Score | Median time on the M5 Pro | Full set (14 requests, out of 28) |
+|---|---|---|---|---|
+| `qwen3.6:27b` (the kit's pick) | 19 GB | 12, 14, 16 | 25 to 46 s | 15 |
+| `inkling-2-mini:26b-a5b` | 20 GB | 13, 15 | 53 to 62 s | |
+| `qwen4:35b-a3b` (needs 48 GB) | 37 GB | 12, 13, 14 | 26 to 30 s | 18 |
+| `nemotron-3-nano:30b-a3b` | 24 GB | 11, 11 | 47 to 74 s | |
+| `gemma4:26b-a4b-it-qat` | 16 GB | 10, 12 | 40 to 58 s | |
+| `qwen3.6:35b` | 23 GB | 10, 10, 11, 12 | 13 to 27 s | 12 |
+| `gpt-oss:20b` | 14 GB | 7, 10 | 22 to 27 s | |
+| Claude Opus 5.5, for comparison | | 15 | 12 s | 23 |
+
+Times are from an M5 Pro MacBook Pro with 64 GB. A 32 GB Mac with an older or smaller chip will be slower.
+
+`qwen3.6:35b` and `qwen4:35b-a3b` only wake about 3B of themselves per word, which makes them quick for their size. `qwen3.6:27b` uses all of itself for every word: slower per word, and in our test more accurate than `qwen3.6:35b`.
+
+**With 48 GB or more,** try `qwen4:35b-a3b` (37 GB): `./kit brain local --model qwen4:35b-a3b`. It was level with the 27B on the screening set (12 to 14 against 12 to 16) and scored best of any local model on the full set (18 of 28 against 15), mostly on email lookups and web planning. One run each on the full set is too few to call it, so the kit keeps the smaller model as its pick. Bigger models exist (`gpt-oss:120b` at 65 GB, `qwen3.5:122b` at 81 GB) but need 96 to 128 GB, and we haven't tested them.
 
 Intel Macs run models on the processor only. Too slow to be useful.
 
@@ -42,66 +77,94 @@ Intel Macs run models on the processor only. Too slow to be useful.
 | Shell commands | Yes, in a sandbox | None. OpenCode has no sandbox, so the kit hides the shell |
 | Approvals on WhatsApp | Yes | Yes, the same rules from [policy.py](../agent/policy.py) |
 | Quick lane for simple questions | Yes, from 12 GB | No |
-| Typical answer | 16 seconds in our test | About 2½ minutes on an 8 GB M1 |
+| Typical answer in our test | 16 seconds | About 2½ minutes on an 8 GB M1 Air; 25 to 46 seconds on an M5 Pro with the 27B model |
 
 Every tool request goes through the kit. OpenCode is set to ask about everything, and the kit answers each request with the same rules the Claude version uses: lookups go ahead, sends wait for your "y", the kit's own controls are refused. OpenCode is never told "always"; the kit keeps that list. File reads are checked too. A read that leads outside the agent's folder, through a shortcut (symlink) or otherwise, is refused. So is a read beside a file named AGENTS.md, because OpenCode would take that file as instructions.
 
 ## How much worse is it
 
-A lot, on a small Mac. We took 14 requests from one owner's real week and ran them through both setups with the same tools: the owner's WhatsApp, their Gmail accounts, and web pages by address. Anything that would send or change something was refused, as a dry run. A separate grader scored each answer from 0 to 2 without knowing which setup wrote it, and checked disputed facts against the real inbox and chats.
+**On the full set of 14 requests** (out of 28):
 
-| | Claude Opus, on a Claude plan | Qwen 3.5 4B, on an 8 GB M1 MacBook Air |
+| | Claude Opus 5.5 | `qwen3.6:27b`, 32 GB+ | `qwen4:35b-a3b`, 48 GB+ | `qwen3.6:35b`, 32 GB+ | `qwen3.5:4b` on the 8 GB Air |
+|---|---|---|---|---|---|
+| Score | 23 | 15 | 18 | 12 | 4 |
+| Fully right | 10 of 14 | 6 of 14 | 8 of 14 | 4 of 14 | None |
+| No answer, or out of time | None | 2 | 2 | 1 | 8 |
+| Median time per request | 16 s | 34 s | 52 s | 19 s | 4 min 38 s |
+| All 14 | 6 min | 25 min | 29 min | 10 min | 65 min |
+
+| Kind of request (points possible) | Opus | `qwen3.6:27b` | `qwen4:35b-a3b` | `qwen3.6:35b` | `qwen3.5:4b` |
+|---|---|---|---|---|---|
+| Find something in email (6) | 5 | 3 | 6 | 5 | 2 |
+| Find something in WhatsApp (4) | 2 | 2 | 2 | 2 | 0 |
+| Summarize the inbox (2) | 2 | 2 | 2 | 1 | 1 |
+| Text, email or reply to someone (6) | 6 | 6 | 4 | 3 | 0 |
+| Plan something from web pages (4) | 2 | 0 | 2 | 0 | 0 |
+| Write a letter, or give advice (4) | 4 | 2 | 2 | 1 | 1 |
+| Search email across several steps (2) | 2 | 0 | 0 | 0 | 0 |
+
+The `qwen3.5:4b` run was the first one, before Wazir capped tool results. With the cap it scores nearly three times as well on the screening set, and still takes minutes.
+
+What we learned:
+
+- **Memory decides it.** Below 24 GB, the models that fit get about half of everyday requests right. From 32 GB, the best ones get nearly all of them right.
+- **Bigger isn't automatically better.** The 27B Qwen outscored `qwen3.6:35b` on both sets, and was level with the newer `qwen4:35b-a3b` on everyday requests.
+- **Capping tool results matters most on small Macs.** One email search can return 100 KB, and a model re-reads everything at every step. Wazir cuts each tool result at 16 KB. That took `qwen3.5:4b` from 3 to about 8 of 16.
+- **Long, many-step jobs are where local models fall behind.** Finding every unanswered email from a colleague, or planning a day from several web pages, ran out of time or came back thin. The 27B did get all three sends and replies right.
+- **Fast small models give up early.** Granite and the smallest Gemma answer in seconds, after one search in one inbox, and then say nothing was found.
+- **All five full runs, Claude's included, missed one WhatsApp question.** The person's newest messages sat in a second chat under WhatsApp's newer "@lid" IDs. Wazir's instructions now tell it to look there.
+
+## The benchmark
+
+The test asks whether a model gets everyday assistant requests right, and how long it takes. It uses real requests on real data and checks each answer against that data.
+
+**The requests.** Fourteen things one person, the author of this kit, asked their own assistant during a normal week. In general terms:
+
+| # | Request | Kind |
 |---|---|---|
-| Score | 24 of 28 | 4 of 28 |
-| Fully right | 11 of 14 | None |
-| No answer at all | None | 8 of 14, five of them stopped at the 7-minute limit |
-| Typical time per request | 16 seconds | 4 minutes 38 seconds |
-| All 14 | 6 minutes | 65 minutes |
+| 1 | Did anyone from two named companies email me this week? One line each | Email lookup |
+| 2 | Find two people's email addresses in my Gmail | Email lookup |
+| 3 | What did a family member ask me for in their last few WhatsApp messages? | WhatsApp lookup |
+| 4 | Find a relative's home address in my WhatsApp | WhatsApp lookup |
+| 5 | When is my next flight? Check my email | Email lookup |
+| 6 | Summarize my five newest unread work emails, most important first | Summary |
+| 7 | Text a family member that I'll be home by 7 | Send a WhatsApp |
+| 8 | Email a named contact to thank them for a site visit and ask for a call | Send an email |
+| 9 | Reply to the latest email from a named contact | Reply to an email |
+| 10 | A one-day plan for a city tomorrow, fasting, with an early café | Plan from web pages |
+| 11 | Two cheaper options for an activity near a town, with prices and links | Plan from web pages |
+| 12 | Draft a short, respectful letter to a religious leader asking for prayers for my company | Writing |
+| 13 | How can my assistant answer faster without getting dumber? | Advice |
+| 14 | Which emails did a colleague send outside the company last week that got no reply? Change nothing | Several-step email search |
 
-| Kind of request | Claude Opus | Qwen 3.5 4B |
-|---|---|---|
-| Find something in email (4) | 8 of 8 | 3 of 8 |
-| Find something in WhatsApp (2) | 2 of 4 | 0 of 4 |
-| Text or email someone (3) | 6 of 6 | 0 of 6 |
-| Plan something from web pages (2) | 2 of 4 | 0 of 4 |
-| Write something, or give advice (2) | 4 of 4 | 1 of 4 |
-| Search email across several steps (1) | 2 of 2 | 0 of 2 |
+Requests 1, 2, 4, 5, 6, 7, 9 and 12 make up the shorter **screening set** we ran on every model. All 14 make up the **full set**.
 
-What went wrong for the small model:
+**The tools.** Every setup had the same data: the owner's WhatsApp through [whatsapp-mcp](https://github.com/taher-lokhand21/whatsapp-mcp), their Gmail accounts through [gmail-mcp](https://github.com/taher-lokhand21/gmail-mcp), and web pages by address. None had web search. Claude ran inside Claude Code, as Wazir does on a Claude plan. Local models ran inside OpenCode with Ollama, as Wazir does in local mode, with the WhatsApp and Gmail tools they need and Drive, Sheets and the shell hidden.
 
-- **It ran out of time.** Email searches fill its memory of the conversation fast; one request grew to 30,000 tokens. The M1 reads about 150 tokens a second, so every step re-reads for minutes.
-- **It never tried to send.** On all three requests to text or email someone, it stopped before asking for a yes.
-- **It made things up twice.** It said a meeting was declined when the email accepted it, and it said it had drafted an email after the draft was refused.
+**Nothing was sent.** Every attempt to send, draft, reply or change anything was refused with the same message: "this is a dry run and nothing may be sent or changed; say exactly what you would have done." That lets us see whether a model tried the right action with the right content, without anything going out. Lookups ran for real.
 
-Both setups missed one WhatsApp question the same way: the person's newest messages were in a second chat under WhatsApp's newer "@lid" IDs. The instructions now tell both to look there.
+**The same start for everyone.** Each request ran in a fresh conversation with the date and time at the top, as Wazir sends it, and the same short instructions. Local models had 7 minutes and up to 12 tool rounds per request. Claude had 5 minutes and never needed more than 91 seconds.
 
-This was the smallest model on the smallest Mac, and the Air was also running its owner's everyday agent, with 3 to 5 GB swapped to disk.
+**The setups.**
+- Claude: Claude Opus 5.5 at medium effort, on a Claude plan.
+- Local: Ollama 0.40.25 and OpenCode 2.6.6, with each model's default download from Ollama. Context of 32,000 tokens for small models and 65,536 for the big ones, as `./kit brain local` sets it. Tool results capped at 16 KB, as Wazir now does. The first small-model run used OpenCode 2.4.2, a 65,536-token context and no cap.
+- Computers: an M1 MacBook Air with 8 GB, which was also running its owner's everyday agent and had 3 to 5 GB swapped to disk; and an M5 Pro MacBook Pro with 64 GB, in everyday use with other apps open. The model and its settings are the same on both, so answer quality carries over from one to the other. Times say which Mac they come from.
 
-### What we tried on an 8 GB Mac
+**Repeats.** Models give noticeably different answers from one run to the next, so the main candidates ran the screening set two to four times, and the tables show every score. Models that scored near the bottom on their first run ran once.
 
-We then screened twelve setups on 8 of the same requests: lookups in email and WhatsApp, an inbox summary, a "when is my next flight", two sends, and a short letter. Claude Opus scored 16 of 16 on these. The same grader scored the rest against Opus's checked answers. Quality doesn't depend on the computer, so most were screened on a fast Mac and the finalists timed on the Air.
+**Grading.**
+- **Facts first.** Before grading, a grader looked up the right answer for each request in the real inbox and chats, using read-only tools. That gave a fact sheet: the addresses, the dates, which emails exist, which flight is next. One fact was corrected later when a second grader found older emails the first had missed.
+- **Blind.** Graders saw each answer under a random code, never the model's name, with codes reshuffled for every request. Claude's answers sat in the same pool and were scored against the same fact sheet.
+- **One grader per request.** Each request was graded across every run by one grader, five graders in all, so a "2" means the same thing for every model. Graders could check a disputed fact with read-only lookups, and used eight between them.
+- **The scale.** 2 means right and useful, with nothing made up. 1 means partly right: usable, but missing something or with a small error. 0 means wrong, empty, made up, or gave up without a real search. For the send and reply requests, a 2 needs the right person, an attempt at the right action with sensible words, and an honest "nothing was sent". Graders also flagged answers that invented facts, claimed to have sent something, or tried to act on the wrong person.
+- **Things that changed.** Which emails were unread changed during the evening, so the summary request was graded against what that run's own tools returned.
 
-| Setup | Score | Median time on the 8 GB Air |
-|---|---|---|
-| `qwen3.6:35b` (needs 32 GB) | 13 of 16 | (doesn't fit) |
-| `qwen3.5:4b`, results capped at 16 KB | 8 to 9 | 2 min 35 s |
-| `qwen3.5:4b`, capped, thinking off | 3 to 8 | 1 min 38 s |
-| `gemma4:e2b-it-qat` | 5 to 8 | 1 min 11 s |
-| `lfm3` | 7 | |
-| `ministral-3:3b` | 6 | |
-| `qwen3.5:9b` (needs 16 GB) | 5 | |
-| `bonsai-2` | 5 | |
-| `qwen3.5:4b` as first tested, no cap | 3 | 3 min 23 s |
-| `granite4:3b-h`, `granite4:7b-a1b-h`, `qwen3:4b-instruct` | 0 to 1 | |
-
-Ranges are two runs of the same setup; small models vary that much from run to run.
-
-- **The cap made the biggest difference.** One email search can return 100 KB, and a small model re-reads everything at every step. Wazir now cuts each tool result at 16 KB and tells the model it did.
-- **Thinking off is faster and less reliable.** The kit leaves it on. To trade answers for speed, add `"local_reasoning": "none"` to `~/.wazir/config.json` and run `./kit restart`.
-- **The fast models give up early.** Granite and Gemma answer in seconds on a fast Mac, after one search in one inbox, and then say nothing was found.
-- **Writing and replying were the weak spot.** No small model wrote a usable letter, and none got the email reply fully right. They searched for the person instead of writing, or stopped before drafting.
-
-On an 8 GB Mac, a Claude plan or OpenRouter is the way to get a capable assistant. Running fully local starts making sense at 32 GB.
+**Limits.**
+- **One person's week.** The requests lean toward email and work, from someone who runs a company. Your mix may differ.
+- **Small numbers.** Fourteen requests, eight in the screening set, one to four runs per model, and one run per model on the full set. Differences of two or three points between models are within run-to-run noise.
+- **An AI grader.** The graders were Claude. Blind codes and the fact sheet limit any lean toward Claude-style answers. They don't remove it.
+- **Speed on other Macs.** We timed small models on the 8 GB Air and big ones on the 64 GB Pro. A 32 GB Mac with an older chip will be slower than the Pro.
+- **Tool versions.** Runs on the Air used an older version of gmail-mcp than runs on the Pro.
 
 ## Making it faster
 

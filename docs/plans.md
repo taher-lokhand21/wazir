@@ -12,8 +12,8 @@ Three options. They all run the same agent; the difference is whose computer doe
 | Shell commands | In a sandbox | In a sandbox, asking more often | None |
 | Asks for your OK | Before anything goes out | Same | Same |
 | Where your data goes | Anthropic | OpenRouter and the model's host | Stays on your Mac |
-| Speed and quality | Best | Depends on the model | About half right below 32 GB, most right above ([our test](local.md#how-much-worse-is-it)) |
-| Computer needed | Any Mac with macOS 13+ | Same | Apple silicon; 32 GB to be useful |
+| Speed and quality | Best | Depends on the model | From 32 GB, close to Claude on everyday requests and well behind on longer jobs; about half right below 24 GB ([our test](local.md#how-much-worse-is-it)) |
+| Computer needed | Any Mac with macOS 13+ | Same | Apple silicon; 32 GB for good answers |
 
 **Pick a Claude plan unless you have a reason not to.** It's the only one with your calendar, Chrome and web search, and the easiest way to connect Gmail.
 
@@ -61,7 +61,7 @@ Change model with `./kit brain openrouter --model NAME`. OpenRouter [only guaran
 
 ## Local
 
-The model runs on your Mac with [OpenCode](https://opencode.ai) and [Ollama](https://ollama.com), and nothing you say to it leaves the Mac. It's free. Below 32 GB of memory it's slow and gets about half of everyday requests wrong. [Everything about it](local.md), including how it did against Claude on the same real tasks.
+The model runs on your Mac with [OpenCode](https://opencode.ai) and [Ollama](https://ollama.com), and nothing you say to it leaves the Mac. It's free. From 32 GB of memory the best local models get everyday requests right nearly as often as Claude, more slowly, and fall well behind on longer jobs. Below 24 GB they get about half wrong and take minutes. [Everything about it](local.md), including how it did against Claude on the same real tasks.
 
 ```bash
 ./kit brain local

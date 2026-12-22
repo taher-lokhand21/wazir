@@ -474,8 +474,9 @@ def test_the_model_fits_the_memory():
     gb = 1024 ** 3
     assert pick_model(8 * gb) == ("qwen3.5:4b", 32768, "")
     assert pick_model(16 * gb) == ("qwen3.5:4b", 32768, "")
-    assert pick_model(36 * gb) == ("qwen3.6:35b", 65536, "")
-    assert pick_model(128 * gb)[0] == "qwen3.6:35b"
+    assert pick_model(24 * gb) == ("gemma4:26b-a4b-it-qat", 32768, "")
+    assert pick_model(36 * gb) == ("qwen3.6:27b", 65536, "")
+    assert pick_model(128 * gb)[0] == "qwen3.6:27b"
 
 
 def test_thinking_off_reaches_the_model_request(local):

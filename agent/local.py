@@ -626,11 +626,12 @@ def warm_ollama(cfg: Config, opener=urllib.request.urlopen) -> None:
 # ---- setting it up
 
 GB = 1024 ** 3
-# (least memory, model, context, thinking). From our test of 12 models on real requests (docs/local.md): below 32 GB
-# nothing beat qwen3.5:4b, and qwen3.5:9b scored lower. Its thinking stays on: off was about a third faster on an
-# 8 GB Air and less reliable. qwen3.6:35b wakes only about 3b of itself per word, so it is quick for its size, and it
-# was the first model that got most requests right.
-MODELS = ((32 * GB, "qwen3.6:35b", 65536, ""), (0, "qwen3.5:4b", 32768, ""))
+# (least memory, model, context, thinking). From our blind-graded test on real requests (docs/local.md#the-benchmark).
+# From 32 GB, qwen3.6:27b (19 GB) scored highest of every local model, level with Claude Opus on the screening set and
+# ahead of the bigger qwen3.6:35b and qwen4:35b-a3b. At 24 GB it doesn't leave room, and gemma4:26b (16 GB) came next.
+# Below that nothing beat qwen3.5:4b, with its thinking left on; qwen3.5:9b scored lower.
+MODELS = ((32 * GB, "qwen3.6:27b", 65536, ""), (24 * GB, "gemma4:26b-a4b-it-qat", 32768, ""),
+          (0, "qwen3.5:4b", 32768, ""))
 MIN_OPENCODE = (2, 4)
 
 

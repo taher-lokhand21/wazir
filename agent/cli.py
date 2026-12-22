@@ -86,9 +86,13 @@ def cmd_install(args) -> int:
         prepare_local(raw, args.model, fresh or bool(args.brain))
     elif provider == "claude":
         if fresh or args.plan or args.brain:
-            plan = args.plan or doctor.claude_status(claude).get("subscriptionType") or "pro"
+            found = None if args.plan else doctor.claude_status(claude).get("subscriptionType")
+            plan = args.plan or found or "pro"
             raw.update(brains.PLANS.get(plan, brains.PLANS["pro"]))
             raw["quick_lane"] = memory() >= 12 * doctor.GB
+            if not args.plan and not found:
+                say("⚠️  Claude isn't signed in yet, so I set it up for the $20 Pro plan. "
+                    "After you sign in (run `claude`, then /login), run ./kit install again to match your plan.")
     elif fresh or args.brain:
         raw.update(model=brains.DEFAULT_MODELS[provider], effort="medium", quick_lane=False)
     if args.model:

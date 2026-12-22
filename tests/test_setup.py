@@ -169,3 +169,24 @@ def test_an_existing_wazir_folder_is_never_overwritten(tmp_path, monkeypatch):
     notes = setup.migrate_legacy(new, old, launchctl=lambda *a: Done())
     assert (new / "keep").read_text() == "mine" and old.exists()
     assert "rm -rf" in notes[0]
+
+
+def test_install_says_when_it_had_to_guess_the_plan(tmp_path, monkeypatch, capsys):
+    from agent import cli, doctor, keys, setup
+    monkeypatch.setenv("WAZIR_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(cli, "need_mac", lambda: None)
+    monkeypatch.setattr(cli, "memory", lambda: 8 * doctor.GB)
+    monkeypatch.setattr(cli, "linked_account", lambda db: None)
+    monkeypatch.setattr(doctor, "computer", lambda: [])
+    monkeypatch.setattr(setup, "find", lambda name: "/bin/false")
+    monkeypatch.setattr(setup, "install_bridge", lambda cfg: "fixture")
+    monkeypatch.setattr(setup, "migrate_legacy", lambda new: [])
+    monkeypatch.setattr(keys, "migrate", lambda: [])
+    monkeypatch.setattr(doctor, "claude_status", lambda binary: {})          # not signed in
+    assert cli.main(["install", "--name", "Sam"]) == 0
+    assert "isn't signed in yet" in capsys.readouterr().out
+    monkeypatch.setattr(doctor, "claude_status", lambda binary: {"subscriptionType": "max"})
+    (tmp_path / "home" / "config.json").unlink()
+    assert cli.main(["install", "--name", "Sam"]) == 0
+    out = capsys.readouterr().out
+    assert "isn't signed in yet" not in out and "opus" in out
