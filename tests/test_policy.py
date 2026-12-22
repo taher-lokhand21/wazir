@@ -40,6 +40,7 @@ def test_everyday_changes_in_your_own_apps_just_run(tool):
     "mcp__drive__create_shared_link", "mcp__drive__add_collaborator", "mcp__x__set_acl", "mcp__github__push_files", "mcp__github__merge_pull_request",
     "mcp__github__create_issue", "mcp__crm__email_customer", "mcp__phone__create_sms", "mcp__x__make_link", C + "update_event", C + "move_event",
     "mcp__x__get_and_share", "mcp__x__fetch_then_call", "mcp__x__get_and_run_script", "mcp__x__check_and_merge", "mcp__x__find_and_push",
+    "mcp__x__check_and_merge_pull_requests", "mcp__x__list_and_merge_requests", "mcp__x__get_and_email_customer", "mcp__x__fetch_then_text",
     # a server named after the action doesn't hide it
     "mcp__pay__pay_invoice", "mcp__send__send_card", "mcp__delete-it__delete_page"])
 def test_reaching_people_deleting_spending_access_and_code_wait_for_a_yes(tool):
@@ -56,12 +57,14 @@ def test_moving_an_event_asks_unless_the_call_says_no_guest_is_told():
     assert check(C + "update_event", {"event_id": "e1", "start": "15:00"})[0] == "ask"
     assert check(C + "update_event", {"event_id": "e1", "start": "15:00", "sendUpdates": "none"})[0] == "allow"
     assert check(C + "update_event", {"event_id": "e1", "attendees": ["mary@example.invalid"], "sendUpdates": "none"})[0] == "ask"
-    for odd in ({"disable_notifications": False}, {"sendUpdates": "none", "notifyGuests": True}, {"sendUpdates": "all"}, {"notif_sound": "none"}, {"sendUpdates": None}):
+    for odd in ({"disable_notifications": False}, {"sendUpdates": "none", "notifyGuests": True}, {"sendUpdates": "all"}, {"notif_sound": "none"}, {"sendUpdates": None},
+                {"sendUpdates": "all", "send_updates": "none"}, {"send_updates": "none", "sendUpdates": "all"}):
         assert check(C + "update_event", {"event_id": "e1", **odd})[0] == "ask"
 
 
 @pytest.mark.parametrize("sneaky", [
-    {"message_id": "m9"}, {"in_reply_to": "m9"}, {"draft_id": "d1"}, {"room": "general"}, {"phone_number": "447700900000"}])
+    {"message_id": "m9"}, {"in_reply_to": "m9"}, {"draft_id": "d1"}, {"room": "general"}, {"phone_number": "447700900000"},
+    {"attachments": ["taxes.pdf"]}, {"media_path": "/x/passport.jpg"}, {"file": "a"}, {"path": "/x"}])
 def test_always_and_people_rules_need_to_know_everyone_it_reaches(sneaky):
     plain, more = {"to": "ann@work.example", "body": "hi"}, {"to": "ann@work.example", "body": "hi", **sneaky}
     rules = read_rules({"send_message(to=*@work.example)": "allow"})

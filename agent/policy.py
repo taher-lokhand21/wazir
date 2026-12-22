@@ -61,10 +61,10 @@ APPS = set("gmail calendar drive sheets docs slides slack notion github outlook 
 PEOPLE = ("to", "cc", "bcc", "recipient", "recipients", "attendees", "guests", "invitees", "chat_jid", "jid", "phone", "email",
           "emails", "emailaddress", "channel", "channel_id", "conversation_id", "user_id", "username", "target")
 THREAD = ("thread_id", "threadid", "thread_ts")
-# Fields that can't change who an action reaches. Any other one (message_id, draft_id, room...) might, so then there is
-# no "always" and no rule about people can loosen it.
+# Fields that can't change who an action reaches or hand over a file. Any other one (message_id, room, attachments...)
+# might, so then there is no "always" and no rule about people can loosen it.
 HARMLESS = set("""start end date time timezone time_zone start_time end_time starttime endtime location all_day allday format
-parse_mode mimetype mime_type attachments attachment file files path media_path filename file_name language priority""".split())
+parse_mode language priority""".split())
 TEXT_FIELDS = {"body", "text", "message", "content", "subject", "caption", "html", "htmlbody", "description", "title", "summary", "account"}
 
 _ASK_SHELL = re.compile(
@@ -118,6 +118,11 @@ def verbs(tool: str) -> list[str]:
     return w[1:] if len(w) > 1 and w[0] in APPS else w
 
 
+def joined(w: list[str]) -> bool:
+    """A name that says it does one thing and then another."""
+    return bool({"and", "then", "or"} & set(w))
+
+
 def lookup_only(tool: str) -> bool:
     """True when the name leads with a lookup verb and no other word suggests a change."""
     w = verbs(tool)
@@ -125,10 +130,10 @@ def lookup_only(tool: str) -> bool:
         return False
     rest = words(tool)
     rest.remove(w[0])
-    if "merge" in rest and {"request", "requests"} & set(rest):
-        rest.remove("merge")                       # GitLab's name for a pull request
-    joined = {"and", "then", "or"} & set(rest)     # get_and_share does two things, so its nouns are verbs
-    return not set(rest) & (CHANGE if joined else CHANGE - NOUNS)
+    if joined(rest):                               # get_and_share does two things, so its nouns are verbs
+        return not set(rest) & (CHANGE | SEND_FIRST)
+    name = re.sub(r"\bmerge requests?\b", "", " ".join(rest))          # GitLab's name for a pull request
+    return not set(name.split()) & (CHANGE - NOUNS)
 
 
 def kind(tool: str, tool_input: dict | None = None) -> str:
@@ -136,7 +141,7 @@ def kind(tool: str, tool_input: dict | None = None) -> str:
     if lookup_only(tool):
         return "lookups"
     have = set(words(tool))                        # the whole name: a server called "pay" doesn't hide pay_invoice
-    first = verbs(tool)[:1]
+    first = words(tool) if joined(words(tool)) else verbs(tool)[:1]
     if have & MONEY or {"send", "money"} <= have or {"request", "money"} <= have:
         return "money"
     if have & ACCESS or (have & {"link", "links"} and have & {"create", "generate", "make", "enable"}) or (have & {"add", "create", "remove", "delete", "invite"} and have & {"account", "user", "member", "key"}):
@@ -162,10 +167,10 @@ def kind(tool: str, tool_input: dict | None = None) -> str:
 
 def quiet(tool_input: dict) -> bool:
     """The call itself says no guest is told, in a field whose meaning we know, and nothing else in it disagrees."""
-    says = {re.sub(r"[^a-z]", "", k.lower()): v for k, v in tool_input.items()
-            if re.search(r"send.?updates|notif", k, re.IGNORECASE)}
-    return bool(says) and set(says) <= {"sendupdates", "sendnotifications", "notificationlevel", "notifyguests", "notifyattendees"} \
-        and all(v is False or (isinstance(v, str) and v.lower() in ("none", "false")) for v in says.values())
+    says = [(re.sub(r"[^a-z]", "", k.lower()), v) for k, v in tool_input.items()         # every one, even two spellings of one name
+            if re.search(r"send.?updates|notif", k, re.IGNORECASE)]
+    known = {"sendupdates", "sendnotifications", "notificationlevel", "notifyguests", "notifyattendees"}
+    return bool(says) and all(k in known and (v is False or (isinstance(v, str) and v.lower() in ("none", "false"))) for k, v in says)
 
 
 UNCLEAR = "(someone I can't make out)"
@@ -210,7 +215,7 @@ def people(tool_input: dict) -> list[str]:
 
 
 def understood(tool_input: dict) -> bool:
-    """Whether people() can account for everyone this reaches."""
+    """Whether people() can account for everyone this reaches, and it carries no file: a yes to texts isn't a yes to those."""
     for key, value in tool_input.items():
         name = key.lower()
         if value in (None, "", [], {}) or isinstance(value, bool) or name in PEOPLE or name in THREAD or name in TEXT_FIELDS \

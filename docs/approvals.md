@@ -25,7 +25,7 @@ Reply y A7 or n A7 (you can add a reason), or always A7 to stop asking when it g
 
 - **`y A7`** does it this once.
 - **`n A7 too formal`** doesn't, and tells it why.
-- **`always A7`** does it, and stops asking about *that tool to those exact people*. A message to Hasan and Mariyam together still asks. So does an email to Hasan.
+- **`always A7`** does it, and stops asking about *that tool to those exact people*. A message to Hasan and Mariyam together still asks. So does an email to Hasan, and so does a message with a file in it.
 
 "Always" is offered for sends when the request itself says who it goes to. Deletes, money, public pages, access and code come up every time, unless you write a rule yourself.
 
@@ -53,7 +53,7 @@ Each rule ends in one word:
 - **ask**: ask every time.
 - **deny**: never, and don't ask.
 
-When several of your rules fit, the strictest one wins. Your rules beat the "always" answers, and those beat the table. An `allow` with a person in it has to be true of everyone the action reaches, so one more person and it asks. An `ask` or `deny` with a person in it applies as soon as that person is anywhere on the list.
+When several of your rules fit, the strictest one wins. Your rules beat the "always" answers, and those beat the table. An `allow` with a person in it has to be true of everyone the action reaches, so one more person and it asks. It never covers a file; to send files without being asked, allow the tool itself, as in `"send_file"`. An `ask` or `deny` with a person in it applies as soon as that person is anywhere on the list.
 
 They're saved in `~/.wazir/config.json` under `approvals`. A rule with a typo is refused, so it can't loosen anything by accident.
 
