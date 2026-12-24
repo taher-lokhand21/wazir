@@ -1,13 +1,13 @@
 #!/bin/bash
 # Sets up Wazir, a personal assistant you text on WhatsApp, on this Mac. It:
-#   1. installs Claude Code, if you don't have it
+#   1. installs Claude Code, if you don't have it, and lets new Terminal windows find it
 #   2. downloads this kit to ~/wazir
 #   3. opens Claude Code there, which walks you through the rest
 # It never asks for your Mac password and changes nothing outside your home folder.
 set -euo pipefail
 
 main() {
-  local dir="$HOME/wazir" url="https://github.com/taher-lokhand21/wazir"
+  local dir="$HOME/wazir" url="https://github.com/taher-lokhand21/wazir" path_before="$PATH" rc="" tty
   export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
   if [ "$(uname -s)" != "Darwin" ]; then
@@ -23,6 +23,12 @@ main() {
     echo "Installing Claude Code..."
     curl -fsSL https://claude.ai/install.sh | bash
   fi
+  # The installer sees the PATH set above and thinks your shell already has it, so add it here.
+  case "${SHELL:-}" in */zsh) rc="$HOME/.zshrc" ;; */bash) rc="$HOME/.bash_profile" ;; esac
+  if [ -n "$rc" ] && [ -x "$HOME/.local/bin/claude" ] && [[ ":$path_before:" != *":$HOME/.local/bin:"* ]] \
+    && ! grep -qs '\.local/bin' "$rc"; then
+    printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >>"$rc"
+  fi
 
   if [ -x "$dir/kit" ]; then
     echo "Found the kit in $dir."
@@ -33,13 +39,16 @@ main() {
   fi
 
   cd "$dir"
-  if [ -n "${KIT_NO_LAUNCH:-}" ] || ! { : </dev/tty; } 2>/dev/null; then
-    echo "Ready. Next: cd ~/wazir && claude \"/setup\""; exit 0
+  # This window's own name, such as /dev/ttys001. Claude can't use /dev/tty: macOS refuses to watch it
+  # for typing, and Claude quits with "EINVAL: invalid argument, kqueue".
+  tty="/dev/$(ps -o tty= -p $$ | tr -d ' ')"
+  if [ -n "${KIT_NO_LAUNCH:-}" ] || ! { : <"$tty"; } 2>/dev/null; then
+    echo "Ready. Next: cd ~/wazir && $(command -v claude) \"/setup\""; exit 0
   fi
   echo
   echo "Opening Claude Code. Sign in with your Claude account if it asks."
   echo "When it asks \"Trust this folder?\", press the down arrow to pick Yes, then Return."
-  exec claude "/setup" </dev/tty
+  exec claude "/setup" <"$tty"
 }
 
 main "$@"

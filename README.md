@@ -37,7 +37,7 @@ On the Mac, press **⌘ Space**, type **Terminal**, press Return, and paste this
 curl -fsSL https://raw.githubusercontent.com/taher-lokhand21/wazir/main/start.sh | bash
 ```
 
-It installs [Claude Code](https://claude.com/claude-code) if you don't have it, downloads this kit to `~/wazir`, and opens Claude there. [Read the script](start.sh) first if you like; it's short.
+It installs [Claude Code](https://claude.com/claude-code) if you don't have it, adds it to your shell's PATH, downloads this kit to `~/wazir`, and opens Claude there. [Read the script](start.sh) first if you like; it's short.
 
 ![Terminal with the start command](docs/images/start.png)
 
