@@ -1,6 +1,9 @@
 import json
+from dataclasses import replace
 import queue
 import time
+
+import pytest
 
 from agent.bridge import Msg
 from agent.router import Router
@@ -323,3 +326,36 @@ def test_approval_from_another_device_does_not_count(cfg, state, reader, sender)
     reader.add(f"y {code}", device=27)
     r.poll_once()
     assert state.approval(code)["status"] == "pending"
+
+
+def test_bypass_mode_reminds_the_owner_every_week_without_a_restart(cfg, state, reader, sender):
+    reminders = lambda: [t for t in sender.sent if "bypass mode is on" in t]
+    r, _, clock = make(replace(cfg, permission_mode="bypassPermissions"), state, reader, sender)
+    for _ in range(3):
+        r.poll_once()
+    assert len(reminders()) == 1
+    clock.t += 6 * 24 * 3600
+    r.poll_once()
+    assert len(reminders()) == 1
+    clock.t += 24 * 3600
+    r.poll_once()
+    assert len(reminders()) == 2
+
+
+def test_a_bypass_reminder_that_did_not_go_out_is_tried_again(cfg, state, reader, sender, monkeypatch):
+    r, _, clock = make(replace(cfg, permission_mode="bypassPermissions"), state, reader, sender)
+    with monkeypatch.context() as bridge_down:
+        bridge_down.setattr(sender, "send", lambda *a, **k: False)
+        r.poll_once()
+    r.poll_once()
+    assert not sender.sent
+    clock.t += 3600
+    r.poll_once()
+    assert len(sender.sent) == 1
+
+
+@pytest.mark.parametrize("mode", ["", "manual", "auto"])
+def test_no_bypass_reminder_in_the_other_modes(cfg, state, reader, sender, mode):
+    r, _, _ = make(replace(cfg, permission_mode=mode), state, reader, sender)
+    r.poll_once()
+    assert not sender.sent

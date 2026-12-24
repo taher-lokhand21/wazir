@@ -62,6 +62,11 @@ def test_config_round_trip_and_typos(tmp_path):
     save_raw({"self_jids": ["a@x"], "reply_to": "b@x"}, tmp_path)
     with pytest.raises(ValueError, match="own chat"):
         load_config(tmp_path)
+    save_raw({"owner": "Sam", "permission_mode": "bypassPermissions"}, tmp_path)
+    assert load_config(tmp_path).permission_mode == "bypassPermissions"
+    save_raw({"owner": "Sam", "permission_mode": "yolo"}, tmp_path)
+    with pytest.raises(ValueError, match="permission_mode"):
+        load_config(tmp_path)
 
 
 def test_runtime_files(cfg):
@@ -72,6 +77,9 @@ def test_runtime_files(cfg):
     assert set(servers) == {"wazir", "whatsapp", "mine"} and servers["wazir"]["command"] != "evil"
     s = json.loads(cfg.paths.settings.read_text())
     assert s["hooks"]["PreToolUse"][0]["matcher"] == "Bash|WebFetch|Edit|Write|MultiEdit|NotebookEdit|mcp__.*"
+    # a broken or slow check must stop the call, never wave it through
+    for event in ("PreToolUse", "PostToolUse"):
+        assert all(h["onFailure"] == "block" for h in s["hooks"][event][0]["hooks"]), event
     box = s["sandbox"]
     assert box["enabled"] and box["failIfUnavailable"] and box["allowUnsandboxedCommands"] is False
     assert str(cfg.paths.bridge) in box["filesystem"]["denyWrite"] and str(cfg.paths.token) in box["filesystem"]["denyRead"]

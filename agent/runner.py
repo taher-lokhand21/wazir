@@ -77,7 +77,7 @@ def build_command(cfg: Config, resume_session: str | None, prompt: str, lane: La
     cmd = [
         cfg.claude_bin, "-p",
         "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-        "--permission-mode", b.permission_mode,
+        "--permission-mode", cfg.permission_mode or b.permission_mode,   # config can overrule the brain; docs/approvals.md
         "--permission-prompt-tool", APPROVER_TOOL,
         "--mcp-config", str(cfg.paths.mcp),
         "--settings", str(cfg.paths.settings),

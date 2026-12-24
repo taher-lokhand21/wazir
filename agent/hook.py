@@ -8,7 +8,7 @@ import sys
 
 from .approver import FILE_TOOLS
 from .config import load_config
-from .policy import check, kind, places, words
+from .policy import check, kind, places, wary_context, words
 from .state import State
 
 
@@ -22,10 +22,17 @@ def respond(event: dict, bridge_port: int, rules: dict | None = None, lane: str 
     decision, reason = check(tool, given, bridge_port, str(event.get("permission_mode", "")), rules, lane, mine)
     if decision == "allow" and tool in FILE_TOOLS:
         decision = "ask"                          # the approval tool checks and copies the file, then lets it through without asking
-    if decision is None:
+    if decision is None and tool not in ("Bash", "WebFetch"):
         return None
-    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision,
-                                   "permissionDecisionReason": reason}}
+    wary = wary_context(tool, given)             # outside the safe zone: the model reads this next to what comes back
+    if decision is None and wary is None:
+        return None
+    out = {"hookSpecificOutput": {"hookEventName": "PreToolUse"}}
+    if decision is not None:
+        out["hookSpecificOutput"].update(permissionDecision=decision, permissionDecisionReason=reason)
+    if wary:
+        out["hookSpecificOutput"]["additionalContext"] = wary
+    return out
 
 
 ID_FIELDS = {"id", "fileid", "documentid", "docid", "spreadsheetid", "presentationid", "folderid"}

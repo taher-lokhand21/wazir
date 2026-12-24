@@ -72,6 +72,17 @@ class Router:
         for row in self.state.pending():          # their Claude process is gone
             self.state.decide(row["code"], "expired")
 
+    def remind_bypass(self) -> None:
+        """Nothing asks in bypass mode, so say it's on: once a week, and an hour later if the message didn't go out."""
+        if (self.cfg.permission_mode or brain(self.cfg).permission_mode) != "bypassPermissions":
+            return
+        now, week = self.clock(), 7 * 24 * 3600
+        if now - float(self.state.get("bypass_warned") or 0) < week:
+            return
+        sent = self.sender.send("⚠️ Full bypass mode is on: nothing I do asks you first. A trick email, page or chat "
+                                "could act on its own. ./kit mode auto puts the questions back.")
+        self.state.set("bypass_warned", str(now if sent else now - week + 3600))
+
     def poll_once(self) -> None:
         cursor = self.state.cursor() or 0
         for msg in self.reader.after(cursor):
@@ -91,6 +102,7 @@ class Router:
         if self.fast is not None:
             for outcome in self.fast.drain():
                 self.deliver_fast(outcome)
+        self.remind_bypass()
         self.maintain()
 
     # keeping the Claude lanes warm, small and fresh

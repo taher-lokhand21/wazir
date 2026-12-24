@@ -149,8 +149,11 @@ def claude_settings(cfg: Config) -> dict:
             "ask": [f"Edit(/{cfg.paths.about_me})", f"Write(/{cfg.paths.about_me})"],
         },
         "hooks": {"PreToolUse": [{"matcher": "Bash|WebFetch|Edit|Write|MultiEdit|NotebookEdit|mcp__.*",
-                                  "hooks": [{"type": "command", "command": hook, "timeout": 20}]}],
-                  "PostToolUse": [{"matcher": "mcp__.*(create|copy|upload).*", "hooks": [{"type": "command", "command": hook, "timeout": 20}]}]},
+                                  # onFailure: without "block", Claude Code lets a tool call go ahead when the
+                                  # check is slow, missing or broken, and every guard below it fails open.
+                                  "hooks": [{"type": "command", "command": hook, "timeout": 20, "onFailure": "block"}]}],
+                  "PostToolUse": [{"matcher": "mcp__.*(create|copy|upload).*",
+                                  "hooks": [{"type": "command", "command": hook, "timeout": 20, "onFailure": "block"}]}]},
         # The layer that doesn't depend on reading the command: macOS itself keeps the shell inside the workspace.
         "sandbox": {
             "enabled": True,
@@ -176,7 +179,7 @@ def write_runtime_files(cfg: Config, whatsapp: bool = True) -> None:
     cfg.root.chmod(0o700)
     raw = {k: getattr(cfg, k) for k in ("owner", "reply_to", "bridge_port", "provider", "model", "effort",
                                         "quick_model", "quick_effort", "quick_lane", "chrome", "approval_timeout_s",
-                                        "cloudflare_account")}
+                                        "cloudflare_account", "permission_mode")}
     if not cfg.paths.config.exists():
         write_private(cfg.paths.config, json.dumps(raw | {"self_jids": sorted(cfg.self_jids)}, indent=2) + "\n")
     write_private(cfg.paths.mcp, json.dumps(mcp_config(cfg, whatsapp), indent=2) + "\n")

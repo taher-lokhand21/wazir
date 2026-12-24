@@ -271,7 +271,43 @@ def cmd_restart(args) -> int:
     setup.write_runtime_files(cfg)
     start(cfg)
     say("✅ Restarted." if wait_for(lambda: doctor.api_status(cfg) == 400, 45) else "Started, but the bridge isn't answering yet. Run ./kit doctor")
+    warn_bypass(cfg)
     return 0
+
+
+BYPASS_CONSEQUENCES = ("⚠️  Full bypass mode: nothing asks you first, on WhatsApp or anywhere else. A trick email, web page or\n"
+                       "chat could act on its own: send messages as you, change or delete files, spend money, or reach\n"
+                       "anything this Mac can. Use it while you're watching, then ./kit mode auto.")
+
+
+def warn_bypass(cfg: Config) -> None:
+    if effective_mode(cfg) == "bypassPermissions":
+        say(BYPASS_CONSEQUENCES)
+
+
+def effective_mode(cfg: Config) -> str:
+    return cfg.permission_mode or brains.brain(cfg).permission_mode
+
+
+def cmd_mode(args) -> int:
+    """Show or set the permission mode: what asks, and what runs on its own."""
+    raw = load_raw()
+    if not raw:
+        sys.exit("Run ./kit install first.")
+    cfg = load_config()
+    if not args.mode:
+        say(f"Permission mode: {effective_mode(cfg)}" + (" (full bypass)" if effective_mode(cfg) == "bypassPermissions" else "")
+            + ". Switch with: ./kit mode manual | auto | bypass")
+        return 0
+    raw["permission_mode"] = {"bypass": "bypassPermissions"}.get(args.mode, args.mode)
+    save_raw(raw)
+    cfg = load_config()
+    setup.write_runtime_files(cfg)
+    if effective_mode(cfg) == "bypassPermissions":
+        say(BYPASS_CONSEQUENCES)
+    say(f"✅ Mode: {effective_mode(cfg)}. Run ./kit restart")
+    return 0
+
 
 
 def cmd_stop(args) -> int:
@@ -717,6 +753,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("items", nargs="*")
     add("hello", cmd_hello, "send yourself the welcome message again")
     add("restart", cmd_restart, "restart it, picking up changed settings")
+    s = add("mode", cmd_mode, "show or set what asks before it acts: manual, auto, or full bypass")
+    s.add_argument("mode", nargs="?", choices=["manual", "auto", "bypass"], help="omit it to see the current mode")
     add("stop", cmd_stop, "turn it off")
     add("logs", cmd_logs, "show recent logs").add_argument("--lines", type=int, default=15)
     add("update", cmd_update, "get the newest version")
