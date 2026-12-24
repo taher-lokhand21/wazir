@@ -7,7 +7,6 @@ import subprocess
 import sys
 
 SERVICES = {"openrouter": "wazir-openrouter", "cloudflare": "wazir-cloudflare", "sahifa": "wazir-sahifa"}
-LEGACY = {"openrouter": "whatsapp-agent-openrouter", "cloudflare": "whatsapp-agent-cloudflare"}    # before the rename
 VARIABLES = {"openrouter": "OPENROUTER_API_KEY", "cloudflare": "CLOUDFLARE_API_TOKEN",
              "sahifa": "WAZIR_SAHIFA_KEY"}      # used off the Mac
 
@@ -30,16 +29,3 @@ def save(name: str, secret: str) -> bool:
 
 def forget(name: str) -> None:
     subprocess.run(["/usr/bin/security", "delete-generic-password", "-s", SERVICES[name]], capture_output=True)
-
-
-def migrate() -> list[str]:
-    """Copy keys saved under the kit's old name to the new one, then delete the old entries."""
-    moved = []
-    for name, old in LEGACY.items():
-        r = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", old, "-w"], capture_output=True, text=True)
-        if r.returncode != 0:
-            continue
-        if read(name) or save(name, r.stdout.strip()):
-            subprocess.run(["/usr/bin/security", "delete-generic-password", "-s", old], capture_output=True)
-            moved.append(name)
-    return moved

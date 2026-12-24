@@ -139,7 +139,6 @@ def claude_settings(cfg: Config) -> dict:
             "deny": [f"Edit(/{f})" for f in kit_files]
                     + [f"Edit({tree(d)})" for d in (REPO, root / "state", cfg.paths.bridge, cfg.paths.logs, cfg.paths.skills, AGENTS_DIR)]
                     + [f"Read({tree(root / 'state')})", f"Read({tree(root / 'opencode')})", f"Edit({tree(root / 'opencode')})"]
-                    + [f"Read({tree(LEGACY_HOME)})", f"Edit({tree(LEGACY_HOME)})"]
                     + [f"Read(/{f})" for f in secrets + kit_files]
                     + ["Edit(~/.claude/**)", "Edit(~/.claude.json)", "Edit(~/.zshrc)", "Edit(~/.zprofile)",
                        "Edit(~/.zshenv)", "Edit(~/.bash_profile)", "Edit(~/.ssh/**)",
@@ -160,8 +159,8 @@ def claude_settings(cfg: Config) -> dict:
             "autoAllowBashIfSandboxed": False,
             "filesystem": {
                 "denyWrite": [str(root / d) for d in ("state", "bridge", "logs", "outbox", "kit-skills", "opencode")]
-                + [str(cfg.paths.about_me), str(LEGACY_HOME)] + [str(f) for f in kit_files] + [str(REPO)],
-                "denyRead": [str(root / "state"), str(root / "opencode"), str(LEGACY_HOME)] + [str(f) for f in secrets + kit_files]
+                + [str(cfg.paths.about_me)] + [str(f) for f in kit_files] + [str(REPO)],
+                "denyRead": [str(root / "state"), str(root / "opencode")] + [str(f) for f in secrets + kit_files]
                 + hidden + hidden_files,
             },
             "credentials": {"envVars": [{"name": n, "mode": "deny"} for n in ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")]},
@@ -189,35 +188,6 @@ def write_runtime_files(cfg: Config, whatsapp: bool = True) -> None:
 
 
 # ---- background jobs (launchd)
-
-LEGACY_HOME = Path("~/.whatsapp-agent").expanduser()      # where the kit kept everything before the name Wazir
-LEGACY_LABEL = "com.whatsapp-agent"
-
-
-def migrate_legacy(new: Path, old: Path = LEGACY_HOME, launchctl=None) -> list[str]:
-    """Move an install from before the rename: stop its jobs and move its folder, WhatsApp session included."""
-    launchctl = launchctl or _launchctl
-    done = []
-    for job in ("bridge", "router"):
-        label_ = f"{LEGACY_LABEL}.{job}"
-        plist = AGENTS_DIR / f"{label_}.plist"
-        if plist.exists() or launchctl("print", f"{domain()}/{label_}").returncode == 0:
-            launchctl("bootout", f"{domain()}/{label_}")
-            plist.unlink(missing_ok=True)
-            done.append(f"stopped the old {job} job")
-    if old.is_dir() and not old.is_symlink() and not new.exists():
-        old.rename(new)
-        extra = new / "extra-mcp.json"
-        if extra.exists():
-            write_private(extra, extra.read_text().replace(str(old), str(new)))
-        for leftover in ("mcp.json", "claude-settings.json"):          # rewritten from scratch below
-            (new / leftover).unlink(missing_ok=True)
-        done.append(f"moved {old} to {new}")
-    elif old.is_dir():
-        done.append(f"an old {old} folder is still here, with a WhatsApp session in it. Nothing uses it now; "
-                    f"delete it with: rm -rf {old}")
-    return done
-
 
 def jobs(cfg: Config) -> tuple[str, ...]:
     return JOBS if cfg.provider == "local" else ("bridge", "router")

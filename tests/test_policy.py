@@ -249,8 +249,6 @@ def test_the_owners_notes_and_opencodes_folder_are_guarded(cfg):
     assert str(cfg.root / "opencode") in settings["sandbox"]["filesystem"]["denyRead"]
     assert str(cfg.root / "opencode") in settings["sandbox"]["filesystem"]["denyWrite"]
     assert str(cfg.paths.about_me) in settings["sandbox"]["filesystem"]["denyWrite"]   # shell tricks can't reach it
-    from agent.setup import LEGACY_HOME
-    assert f"Read(/{LEGACY_HOME}/**)" in perms["deny"] and str(LEGACY_HOME) in settings["sandbox"]["filesystem"]["denyRead"]
     assert "Edit" in settings["hooks"]["PreToolUse"][0]["matcher"]
     assert check("Edit", {"file_path": str(cfg.paths.about_me)})[0] == "ask"
     assert check("Write", {"file_path": "/x/About-Me.md"})[0] == "ask"
@@ -273,7 +271,7 @@ def test_the_notes_cannot_be_reached_through_a_link(tmp_path):
     assert check("Edit", {"file_path": str(tmp_path / "other.txt")})[0] is None
 
 
-@pytest.mark.parametrize("command", ["cat ~/.whatsapp-agent/bridge/store/api-token",
-                                     "security find-generic-password -s whatsapp-agent-openrouter -w"])
-def test_the_pre_rename_folder_and_keys_are_off_limits(command):
+@pytest.mark.parametrize("command", ["cat ~/.wazir/bridge/store/api-token",
+                                     "security find-generic-password -s wazir-openrouter -w"])
+def test_the_kits_own_folder_and_keys_are_off_limits(command):
     assert check("Bash", {"command": command})[0] == "deny"

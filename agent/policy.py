@@ -87,9 +87,9 @@ _ASK_SHELL = re.compile(
 # The kit's own controls. Without this the agent could approve its own requests
 # or message people straight through the bridge.
 _OFF_LIMITS = re.compile(r"api-token|whatsapp\.db|agent\.db|messages\.db|claude-settings\.json|extra-mcp"
-                         r"|\.wazir/(config|mcp|state|bridge|kit-skills|opencode|voice)|\.whatsapp-agent\b"
+                         r"|\.wazir/(config|mcp|state|bridge|kit-skills|opencode|voice)"
                          r"|/api/(send|react|creategroup|updateparticipants|setgroup)|agent\.(approver|hook|router|cli)"
-                         r"|\./kit\b|(wazir|whatsapp-agent)-(openrouter|cloudflare|sahifa)|sqlite3?\b[^|;&]*\bapprovals\b", re.IGNORECASE)
+                         r"|\./kit\b|wazir-(openrouter|cloudflare|sahifa)|sqlite3?\b[^|;&]*\bapprovals\b", re.IGNORECASE)
 # Exact search pages, which may carry a short query. Whole sites won't do: anyone can make a page on google.com.
 SEARCH_PAGES = {("duckduckgo.com", "/"), ("html.duckduckgo.com", "/html/"), ("www.google.com", "/search"),
                 ("www.bing.com", "/search"), ("en.wikipedia.org", "/w/index.php")}
