@@ -133,7 +133,7 @@ def test_every_brain_has_a_label():
 
 
 def test_install_says_when_it_had_to_guess_the_plan(tmp_path, monkeypatch, capsys):
-    from agent import cli, doctor, keys, setup
+    from agent import cli, doctor, setup
     monkeypatch.setenv("WAZIR_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(cli, "need_mac", lambda: None)
     monkeypatch.setattr(cli, "memory", lambda: 8 * doctor.GB)
