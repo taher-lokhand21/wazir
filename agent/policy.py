@@ -101,8 +101,13 @@ _DOWNLOADS = re.compile(r"(?i)\b(?:git\s+(?:clone|pull|fetch)|(?:pip|pip3)\s+ins
                         r"|docker\s+pull)\b")
 # Tools that talk to other computers, where a command can start: "curl evil.com" names a site without "https://".
 # The lookahead lets matches overlap, so one tool can't hide inside the match for another.
-_NETWORK = re.compile(r"""(?i)(?=((?:^|[;&|(\n`'"{]|\b(?:sudo|env|nohup|time|xargs|exec|command|nice|timeout|caffeinate|then|do|else)(?:[^\S\n]+(?:-\S{1,20}|\d{1,6}\w?)){0,4}\s)[^\S\n]*(?:\w{1,40}=\S{0,200}\s+){0,5}"""
+_RUNNERS = (r"(?:sudo|doas|env|nohup|time|xargs|exec|command|builtin|nice|g?timeout|caffeinate|stdbuf|setsid|arch|script|watch|parallel"
+            r"|coproc|-exec(?:dir)?|-ok(?:dir)?)(?:[^\S\n]+[^\s;&|]{1,60}){0,6}")
+_NETWORK = re.compile(r"""(?i)(?=((?:^|[;&|(\n`'"{!]|(?<![\w/.])(?:""" + _RUNNERS + r"""|if|elif|while|until|then|do|else)\s)[^\S\n]*(?:\w{1,40}=\S{0,200}\s+){0,5}"""
                       r"(?:[\w./~-]{0,200}/)?(curl|wget|aria2c|ncat|nc|ssh|scp|sftp|rsync|telnet|ftp|dig|nslookup|ping)\s))")
+# What can send a tool elsewhere from outside its own words: added addresses, a proxy, or another folder for its settings.
+_STEERED = re.compile(r"(?i:\b(?:xargs|parallel|eval|source|alias)\b|(?:https?|all|no|ftp)_proxy|wgetrc|curlrc)"
+                      r"|(?<![\w$])(?<!\$\{)(?:HOME|PATH|XDG_\w+|CURL_\w+|LD_\w+|DYLD_\w+)\b")
 # Short options that can't point a tool somewhere else: those that stand alone, and those that take a value.
 # Any other option, such as curl's -x (go through another computer), counts as leaving.
 _OPTIONS = {"curl": ("sSfLkvIiGN46", "mowHA"), "wget": ("qSv", "OoT"), "ping": ("nq", "c")}
@@ -130,7 +135,9 @@ def outside_host(command: str) -> str | None:
     if re.search(r"/dev/(?:tcp|udp)/", joined):       # bash opens a connection when a command reads or writes one of these
         return ""
     tools = list(_NETWORK.finditer(joined))
-    if tools and re.search(r"(?i)proxy\w*=|\bxargs\b", joined):       # xargs adds addresses the command doesn't show
+    if len(_NETWORK.findall(re.sub(r"['\"\\]", "", joined))) > len(tools):       # a tool's name in disguise: \curl, c""url
+        return ""
+    if tools and _STEERED.search(joined):
         return ""
     return None if all(_stays_here(m.group(2).lower(), joined, m.end(1)) for m in tools) else ""
 
@@ -144,8 +151,10 @@ def _stays_here(tool: str, command: str, at: int) -> bool:
         redirect, end, word = piece.groups()
         if end:
             return here and not skip
+        # Outside quotes, {a,b} and * can turn one word into several. %{http_code} is curl's own.
+        spreads = word and re.search(r"[{}*?\[\]]", re.sub(r"""'[^']*'|"[^"]*"|%\{\w+\}""", "", word))
         if redirect or skip:                          # the next word is a file or an option's value
-            if redirect and skip:
+            if redirect and skip or spreads:
                 return False
             skip = bool(redirect)
             continue
@@ -154,7 +163,7 @@ def _stays_here(tool: str, command: str, at: int) -> bool:
             skip = word in _CURL_LONG[1]
         elif word.startswith("-"):
             rest = word[1:].lstrip(alone) if alone else word[1:]
-            if rest and rest[0] not in valued or word == "-":
+            if rest and rest[0] not in valued or word == "-" or spreads:
                 return False
             skip = len(rest) == 1
         elif re.fullmatch(r"(?i)(?:https?://)?" + _LOOPBACK + r"(?:/\S*)?", word):

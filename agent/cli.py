@@ -73,6 +73,7 @@ def cmd_install(args) -> int:
     fresh = not raw
     provider = args.brain or raw.get("provider", "claude")
     claude = setup.find("claude")
+    now = effective_mode(load_config()) if raw.get("reply_to") else ""
     raw["provider"] = provider
     raw["owner"] = args.name or raw.get("owner") or getpass.getuser().title()
     raw["claude_bin"] = claude
@@ -102,6 +103,11 @@ def cmd_install(args) -> int:
         raw["bohra"] = args.bohra
     save_raw(raw)
     cfg = load_config()
+    if now and MODE_RANK(effective_mode(cfg)) > max(MODE_RANK(now), MODE_RANK("manual")):
+        raw["permission_mode"] = "manual"       # changing the model must not make it ask less: ./kit mode takes a yes from the phone
+        save_raw(raw)
+        cfg = load_config()
+        say("Permission mode stays manual, so most things ask. To let the everyday ones run by themselves: ./kit mode auto")
     setup.write_runtime_files(cfg)
     say(f"✅ Settings for {cfg.owner}: {brains.brain(cfg).label}, {cfg.model}"
         + (f" with {cfg.quick_model} for quick questions" if cfg.quick_lane else ""))
@@ -282,6 +288,7 @@ BYPASS_CONSEQUENCES = ("⚠️  Full bypass mode: nothing asks you first, on Wha
 
 MODES = {"default": "most things ask", "manual": "most things ask", "auto": "the model company's review decides the everyday ones",
          "bypassPermissions": "nothing asks at all"}
+MODE_RANK = tuple(MODES).index       # strictest first
 
 
 def warn_bypass(cfg: Config) -> None:
@@ -304,8 +311,7 @@ def cmd_mode(args) -> int:
             + ". Switch with: ./kit mode manual | auto | bypass")
         return 0
     now, new = effective_mode(cfg), {"bypass": "bypassPermissions"}.get(args.mode, args.mode)
-    rank = ("default", "manual", "auto", "bypassPermissions").index
-    if rank(new) > max(rank(now), rank("manual")) and not owner_agrees(cfg, f"permission mode: {args.mode}", MODES[now], MODES[new]):
+    if MODE_RANK(new) > max(MODE_RANK(now), MODE_RANK("manual")) and not owner_agrees(cfg, f"permission mode: {args.mode}", MODES[now], MODES[new]):
         return 1
     raw["permission_mode"] = new
     save_raw(raw)

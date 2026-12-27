@@ -157,3 +157,11 @@ def test_install_says_when_it_had_to_guess_the_plan(tmp_path, monkeypatch, capsy
     assert cli.main(["install", "--name", "Sam"]) == 0
     out = capsys.readouterr().out
     assert "isn't signed in yet" not in out and "opus" in out
+    # Once it's answering someone, a change of model doesn't make it ask less: auto takes a yes from the phone.
+    from agent.config import load_raw, save_raw
+    raw = load_raw()
+    save_raw({**raw, "provider": "openrouter", "reply_to": "0@s.whatsapp.net", "self_jids": ["0@s.whatsapp.net"]})
+    assert cli.main(["install", "--brain", "claude"]) == 0
+    assert load_raw()["permission_mode"] == "manual" and "stays manual" in capsys.readouterr().out
+    save_raw(raw | {"reply_to": "0@s.whatsapp.net", "self_jids": ["0@s.whatsapp.net"]})
+    assert cli.main(["install"]) == 0 and not load_raw().get("permission_mode")
