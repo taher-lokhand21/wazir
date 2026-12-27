@@ -99,15 +99,16 @@ _DOWNLOADS = re.compile(r"(?i)\b(?:git\s+(?:clone|pull|fetch)|(?:pip|pip3)\s+ins
                         r"|npm\s+(?:install|i\b|ci|update)|npx|(?:pnpm|yarn)\s+(?:install|add|update|upgrade)"
                         r"|brew\s+(?:install|upgrade|reinstall)|cargo\s+(?:add|install)|go\s+(?:get|install)"
                         r"|docker\s+pull)\b")
-# Tools that talk to other computers, where a command can start: "curl evil.com" names a site without "https://".
-# The lookahead lets matches overlap, so one tool can't hide inside the match for another.
-_RUNNERS = (r"(?:sudo|doas|env|nohup|time|xargs|exec|command|builtin|nice|g?timeout|caffeinate|stdbuf|setsid|arch|script|watch|parallel"
-            r"|coproc|-exec(?:dir)?|-ok(?:dir)?)(?:[^\S\n]+[^\s;&|]{1,60}){0,6}")
-_NETWORK = re.compile(r"""(?i)(?=((?:^|[;&|(\n`'"{!]|(?<![\w/.])(?:""" + _RUNNERS + r"""|if|elif|while|until|then|do|else)\s)[^\S\n]*(?:\w{1,40}=\S{0,200}\s+){0,5}"""
-                      r"(?:[\w./~-]{0,200}/)?(curl|wget|aria2c|ncat|nc|ssh|scp|sftp|rsync|telnet|ftp|dig|nslookup|ping)\s))")
+# Tools that talk to other computers: "curl evil.com" names a site without "https://".
+_NETWORK = re.compile(r"(?i)(?<![\w.@$-])(curl|wget|aria2c|ncat|nc|ssh|scp|sftp|rsync|telnet|ftp|dig|nslookup|ping)(?![\w.@/=-])")
+_FIRST = re.compile(r"(?i)\s*(?:(?:if|elif|while|until|then|do|else)\s+)*(\S*)\s*(\S*)")
+# Commands that only read or print the words after them, and ones that run those words, even from inside a quoted sentence.
+_READERS = frozenset("echo printf grep egrep fgrep rg cat ls head tail wc man which type whereis hash".split())
+_RUNNERS = frozenset("bash sh zsh dash ksh fish su sudo doas env nohup time xargs parallel exec command builtin eval nice timeout gtimeout "
+                     "caffeinate stdbuf setsid arch script watch coproc find fd osascript".split())
 # What can send a tool elsewhere from outside its own words: added addresses, a proxy, or another folder for its settings.
 _STEERED = re.compile(r"(?i:\b(?:xargs|parallel|eval|source|alias)\b|(?:https?|all|no|ftp)_proxy|wgetrc|curlrc)"
-                      r"|(?<![\w$])(?<!\$\{)(?:HOME|PATH|XDG_\w+|CURL_\w+|LD_\w+|DYLD_\w+)\b")
+                      r"|(?<![\w$])(?:HOME|PATH|XDG_\w+|CURL_\w+|LD_\w+|DYLD_\w+)\b(?!\})")
 # Short options that can't point a tool somewhere else: those that stand alone, and those that take a value.
 # Any other option, such as curl's -x (go through another computer), counts as leaving.
 _OPTIONS = {"curl": ("sSfLkvIiGN46", "mowHA"), "wget": ("qSv", "OoT"), "ping": ("nq", "c")}
@@ -129,17 +130,62 @@ def outside_host(command: str) -> str | None:
         site = re.split(r"[/?#]", re.sub(r"['\"]", "", m.group(1)).lstrip("/\\"))[0]       # curl reads http:///evil.com as evil.com
         if site and ("@" in site or not re.fullmatch(_LOOPBACK, re.split(r"[;|&),}]", site)[0], re.IGNORECASE)):
             return site[:100]
-    if _DOWNLOADS.search(command):
-        return ""
     joined = command.replace("\\\n", "")
-    if re.search(r"/dev/(?:tcp|udp)/", joined):       # bash opens a connection when a command reads or writes one of these
+    bare, at, quoted = _unquote(joined)
+    if _DOWNLOADS.search(command) or _DOWNLOADS.search(bare):
         return ""
-    tools = list(_NETWORK.finditer(joined))
-    if len(_NETWORK.findall(re.sub(r"['\"\\]", "", joined))) > len(tools):       # a tool's name in disguise: \curl, c""url
+    if re.search(r"/dev/(?:tcp|udp)/", bare):       # bash opens a connection when a command reads or writes one of these
         return ""
-    if tools and _STEERED.search(joined):
-        return ""
-    return None if all(_stays_here(m.group(2).lower(), joined, m.end(1)) for m in tools) else ""
+    for tool, start, end in _tools(bare, at, quoted):
+        # Spelled with quotes or a backslash, or inside a quoted command: too hard to follow, so it counts as leaving.
+        hidden = quoted[start] or joined[at[start]:at[end - 1] + 1] != bare[start:end]
+        if hidden or _STEERED.search(bare) or not _stays_here(tool, joined, at[end - 1] + 1):
+            return ""
+    return None
+
+
+def _unquote(command: str) -> tuple[str, list[int], list[bool]]:
+    """The command without its quotes, backslashes and comments, as the shell reads it. For each character left:
+    where it was, and whether it was quoted."""
+    bare, at, quoted, quote, i = [], [], [], "", 0
+    while i < len(command):
+        c, literal = command[i], bool(quote)
+        if c == quote:
+            quote = ""
+        elif not quote and c in "'\"":
+            quote = c
+        elif not quote and c == "#" and (i == 0 or command[i - 1] in " \t\n;&|("):
+            i = command.find("\n", i)
+            if i < 0:
+                break
+            continue
+        else:
+            if c == "\\" and quote != "'" and i + 1 < len(command):
+                i, literal = i + 1, True
+            bare.append(command[i])
+            at.append(i)
+            quoted.append(literal)
+        i += 1
+    return "".join(bare), at, quoted
+
+
+def _tools(bare: str, at: list[int], quoted: list[bool]):
+    """The network tools a command may run. A name counts unless it's plainly only a word: something to look for or
+    print, or part of a sentence given to a program that doesn't run what it's given."""
+    makes_function = re.search(r"\w\s*\(\s*\)|\bfunction\s", bare)
+    for part in re.finditer(r"""[^;&|()\n`{}!'"]+""", bare):
+        names = list(_NETWORK.finditer(bare, part.start(), part.end()))
+        if not names:
+            continue
+        first, second = _FIRST.match(part.group()).groups()
+        program = first.rsplit("/", 1)[-1].lower()
+        if program in _READERS or program == "command" and second.lower() == "-v":
+            continue
+        runs = makes_function or program in _RUNNERS or not re.fullmatch(r"[\w./~+-]+", first)       # A=b, $X and <file come first
+        for m in names:
+            begins = m.start() == 0 or at[m.start()] - at[m.start() - 1] > 1 or bare[m.start() - 1] in "/'\""
+            if runs or begins or not quoted[m.start()] or not bare[part.start():m.start()].strip():
+                yield m.group(1).lower(), m.start(), m.end()
 
 
 def _stays_here(tool: str, command: str, at: int) -> bool:
