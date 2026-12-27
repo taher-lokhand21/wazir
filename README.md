@@ -41,11 +41,23 @@ It installs [Claude Code](https://claude.com/claude-code) if you don't have it, 
 
 ![Terminal with the start command](docs/images/start.png)
 
-### 2. Say yes to the folder
+### 2. Get through Claude's first screens
 
-Sign in with your Claude account if it asks. Then you'll see this. **"No" is already selected, so press the down arrow first**, then Return.
+The first time Claude Code opens on a Mac, it shows a few screens of its own before the setup starts:
+
+1. **Text style.** Pick the one you find easiest to read and press Return.
+2. **Sign in.** Choose your Claude account and sign in on the page that opens in your browser.
+3. **Terminal setup.** Press Return. The changes it lists are fine, and you don't have to restart Terminal now.
+
+![Claude Code's Terminal setup screen, ending with Press Enter to continue](docs/images/terminal.png)
+
+If you use the Option key to type letters like é, or @ and [ on some keyboards, that stops working in Terminal. The screen says where to turn it back on.
+
+4. **Trust this folder?** Here **"No" is already selected, so press the down arrow first**, then Return.
 
 ![Claude Code asking whether to trust the folder, with Yes selected](docs/images/trust.png)
+
+If Claude Code was already on this Mac, you'll only see the last one.
 
 ### 3. Let Claude do the setup
 

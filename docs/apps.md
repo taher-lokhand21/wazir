@@ -21,7 +21,7 @@ WhatsApp and the web are already built in. Those six cover most of what people t
 | Work in a team chat | Slack or Microsoft Teams | "Anything I need to answer?" |
 | Sell things | Your customer list, such as HubSpot or Attio | "When did we last talk to them?" |
 | Run a business | Your books, such as QuickBooks or Xero | "Which invoices are late?" |
-| Have an [Al-Ishraaq](https://alishraaq.com) account | Al-Ishraaq | "Send me the Das Surat bayaan." [How](#al-ishraaq) |
+| Have an ITS number | [Al-Ishraaq](https://alishraaq.com) | "Send me the Das Surat bayaan." [How](#al-ishraaq) |
 | Want to put pages online | Cloudflare | "Make an invite page and send me the link." [How](publish.md) |
 
 **Go slowly.** Add one when you catch yourself wishing for it. Every app adds instructions the model has to read: with 19 connected, each message carried about 19,800 tokens before you'd said anything, against 6,400 with none. Each one is also something a trick email could try to use.
@@ -61,7 +61,9 @@ These need a Claude plan. For apps that aren't on that page, see [Skills and too
 
 ## Al-Ishraaq
 
-Your Al-Ishraaq account comes with your ITS number, so each person links their own. On the agent's Mac:
+[Al-Ishraaq](https://alishraaq.com) is a private library for mumineen: the Sahifa, bayaans, miqaats, reflections, ayat, hadith, kalaam, qasidas, a wiki and a Lisan al-Dawat dictionary. You can ask about any of it on the site, in your own words. Linking it lets you text the Sahifa questions to Wazir.
+
+There's no account to make. You sign in with your ITS number, so each person links their own. On the agent's Mac:
 
 ```bash
 ./kit alishraaq

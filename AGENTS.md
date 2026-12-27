@@ -31,7 +31,12 @@ Then ask what name the agent should call them, whether they are Dawoodi Bohra (i
 
 **4. Connect apps.** On a Claude plan: `./kit connect` opens the page. Ask them to connect **Gmail** and **Google Calendar**, and tell you when done. Check with `./kit connect --check`. These two are enough to start. Without a Claude plan, or with several Google accounts, use gmail-mcp instead: walk them through making a Google key ([its step 1](https://github.com/taher-lokhand21/gmail-mcp#1-make-a-google-key)), then `./kit gmail --key PATH_TO_THE_FILE` and `./kit gmail --add THEIR_EMAIL` (a Google sign-in opens on screen).
 
-If they have an Al-Ishraaq account, `./kit alishraaq` links it: the site opens, they sign in with their ITS and press Allow.
+**Al-Ishraaq.** If they said they're Dawoodi Bohra, offer this once Gmail and Calendar are done, in a message of its own. They may never have heard of it, so say what it is before asking:
+- [Al-Ishraaq](https://alishraaq.com) is a private library for mumineen. It holds the Sahifa, bayaans, miqaats, reflections, ayat, hadith, kalaam, qasidas, a wiki and a Lisan al-Dawat dictionary. On the site they can ask about any of it in their own words.
+- Linked to their agent, they can text it a question like "what are the qasar rules?" and get the Sahifa's own words back, with the page and a link. The link covers the Sahifa; the rest is on the site.
+- There's no account to make. They sign in with their ITS number and password, on Al-Ishraaq's own page. You never see either.
+
+Then ask if they'd like it. On a yes, run `./kit alishraaq`: the site opens, they sign in and press **Allow**. On a no, carry on; they can run it any time.
 
 **5. Link WhatsApp.** `./kit pair` opens a page with a code to scan and waits up to 9 minutes, so run it with a 10-minute timeout. When it's linked, it prints the number. Ask them to check that it's theirs; if it isn't, run `./kit stop` and have that phone log this computer out. The kit then starts the agent and texts them. Ask them to reply to that message from their phone.
 

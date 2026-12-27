@@ -46,7 +46,8 @@ main() {
     echo "Ready. Next: cd ~/wazir && $(command -v claude) \"/setup\""; exit 0
   fi
   echo
-  echo "Opening Claude Code. Sign in with your Claude account if it asks."
+  echo "Opening Claude Code. The first time, it asks for a text style and your Claude account."
+  echo "When it says \"Terminal setup\", press Return."
   echo "When it asks \"Trust this folder?\", press the down arrow to pick Yes, then Return."
   exec claude "/setup" <"$tty"
 }
