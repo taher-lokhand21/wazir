@@ -100,15 +100,18 @@ _DOWNLOADS = re.compile(r"(?i)\b(?:git\s+(?:clone|pull|fetch)|(?:pip|pip3)\s+ins
                         r"|brew\s+(?:install|upgrade|reinstall)|cargo\s+(?:add|install)|go\s+(?:get|install)"
                         r"|docker\s+pull)\b")
 # Tools that talk to other computers: "curl evil.com" names a site without "https://".
-_NETWORK = re.compile(r"(?i)(?<![\w.@$-])(curl|wget|aria2c|ncat|nc|ssh|scp|sftp|rsync|telnet|ftp|dig|nslookup|ping)(?![\w.@/=-])")
+_NETWORK = re.compile(r"(?i)(?:(?<=\$[\d@*])|(?<![\w.$-])(?<!\w@))(curl|wget|aria2c|ncat|nc|ssh|scp|sftp|rsync|telnet|ftp|dig|nslookup|ping)(?![\w.@/=-])")
 _FIRST = re.compile(r"(?i)\s*(?:(?:if|elif|while|until|then|do|else)\s+)*(\S*)\s*(\S*)")
 # Commands that only read or print the words after them, and ones that run those words, even from inside a quoted sentence.
-_READERS = frozenset("echo printf grep egrep fgrep rg cat ls head tail wc man which type whereis hash".split())
+_READERS = frozenset("echo printf grep egrep fgrep rg cat ls head tail wc which type whereis".split())
 _RUNNERS = frozenset("bash sh zsh dash ksh fish su sudo doas env nohup time xargs parallel exec command builtin eval nice timeout gtimeout "
-                     "caffeinate stdbuf setsid arch script watch coproc find fd osascript".split())
+                     "caffeinate stdbuf setsid arch script watch coproc find fd osascript "
+                     "trap tmux screen flock source .".split())
+_LANGUAGES = frozenset("python python3 node perl ruby awk make".split())       # these run a program written to a file or piped in
 # What can send a tool elsewhere from outside its own words: added addresses, a proxy, or another folder for its settings.
 _STEERED = re.compile(r"(?i:\b(?:xargs|parallel|eval|source|alias)\b|(?:https?|all|no|ftp)_proxy|wgetrc|curlrc)"
-                      r"|(?<![\w$])(?:HOME|PATH|XDG_\w+|CURL_\w+|LD_\w+|DYLD_\w+)\b(?!\})")
+                      r"|(?<![\w$])(?:HOME|PATH|XDG_\w+|CURL_\w+|LD_\w+|DYLD_\w+)\b")
+_READ_ONLY = re.compile(r"\$\{(?:HOME|PATH|XDG_\w+|CURL_\w+|LD_\w+|DYLD_\w+)\}")
 # Short options that can't point a tool somewhere else: those that stand alone, and those that take a value.
 # Any other option, such as curl's -x (go through another computer), counts as leaving.
 _OPTIONS = {"curl": ("sSfLkvIiGN46", "mowHA"), "wget": ("qSv", "OoT"), "ping": ("nq", "c")}
@@ -130,16 +133,19 @@ def outside_host(command: str) -> str | None:
         site = re.split(r"[/?#]", re.sub(r"['\"]", "", m.group(1)).lstrip("/\\"))[0]       # curl reads http:///evil.com as evil.com
         if site and ("@" in site or not re.fullmatch(_LOOPBACK, re.split(r"[;|&),}]", site)[0], re.IGNORECASE)):
             return site[:100]
-    joined = command.replace("\\\n", "")
-    bare, at, quoted = _unquote(joined)
+    bare, at, quoted = _unquote(command)
     if _DOWNLOADS.search(command) or _DOWNLOADS.search(bare):
         return ""
     if re.search(r"/dev/(?:tcp|udp)/", bare):       # bash opens a connection when a command reads or writes one of these
         return ""
+    if re.search(r"\$'[^']*\\[xuUc0-7]", command):       # $'\x63url' spells a word in numbers
+        return ""
+    steered = _STEERED.search(_READ_ONLY.sub("", bare))
     for tool, start, end in _tools(bare, at, quoted):
         # Spelled with quotes or a backslash, or inside a quoted command: too hard to follow, so it counts as leaving.
-        hidden = quoted[start] or joined[at[start]:at[end - 1] + 1] != bare[start:end]
-        if hidden or _STEERED.search(bare) or not _stays_here(tool, joined, at[end - 1] + 1):
+        after = at[end - 1] + 1
+        if steered or quoted[start] or command[at[start]:after] != bare[start:end] \
+                or not _stays_here(tool, re.sub(r"(?<!\\)\\\n", "", command[after:after + 5000]), 0):
             return ""
     return None
 
@@ -147,14 +153,17 @@ def outside_host(command: str) -> str | None:
 def _unquote(command: str) -> tuple[str, list[int], list[bool]]:
     """The command without its quotes, backslashes and comments, as the shell reads it. For each character left:
     where it was, and whether it was quoted."""
-    bare, at, quoted, quote, i = [], [], [], "", 0
+    bare, at, quoted, quote, i, new_word = [], [], [], "", 0, True
     while i < len(command):
         c, literal = command[i], bool(quote)
-        if c == quote:
+        if quote and c == quote:
             quote = ""
-        elif not quote and c in "'\"":
-            quote = c
-        elif not quote and c == "#" and (i == 0 or command[i - 1] in " \t\n;&|("):
+        elif not quote and (c in "'\"" or c == "$" and command[i + 1:i + 2] in ("'", '"')):
+            i += c == "$"
+            quote, new_word = command[i], False
+        elif quote != "'" and command.startswith("\\\n", i):
+            i += 1
+        elif c == "#" and not quote and new_word:
             i = command.find("\n", i)
             if i < 0:
                 break
@@ -165,6 +174,7 @@ def _unquote(command: str) -> tuple[str, list[int], list[bool]]:
             bare.append(command[i])
             at.append(i)
             quoted.append(literal)
+            new_word = not literal and c in " \t\n;&|()"
         i += 1
     return "".join(bare), at, quoted
 
@@ -172,20 +182,34 @@ def _unquote(command: str) -> tuple[str, list[int], list[bool]]:
 def _tools(bare: str, at: list[int], quoted: list[bool]):
     """The network tools a command may run. A name counts unless it's plainly only a word: something to look for or
     print, or part of a sentence given to a program that doesn't run what it's given."""
-    makes_function = re.search(r"\w\s*\(\s*\)|\bfunction\s", bare)
-    for part in re.finditer(r"""[^;&|()\n`{}!'"]+""", bare):
-        names = list(_NETWORK.finditer(bare, part.start(), part.end()))
-        if not names:
-            continue
-        first, second = _FIRST.match(part.group()).groups()
-        program = first.rsplit("/", 1)[-1].lower()
-        if program in _READERS or program == "command" and second.lower() == "-v":
-            continue
-        runs = makes_function or program in _RUNNERS or not re.fullmatch(r"[\w./~+-]+", first)       # A=b, $X and <file come first
-        for m in names:
-            begins = m.start() == 0 or at[m.start()] - at[m.start() - 1] > 1 or bare[m.start() - 1] in "/'\""
-            if runs or begins or not quoted[m.start()] or not bare[part.start():m.start()].strip():
-                yield m.group(1).lower(), m.start(), m.end()
+    parts = list(re.finditer(r"""[^;&|()\n`{}!'"]+""", bare))
+    programs = [_program(part.group()) for part in parts]
+    # With one of these about, words that were only printed or searched for can end up being run.
+    runs_words = re.search(r"\w\s*\(\s*\)|\bfunction\s", bare) or any(p in _RUNNERS | _LANGUAGES or p == "" or "/" in p for p in programs)
+    for part, program in zip(parts, programs):
+        for m in _NETWORK.finditer(bare, part.start(), part.end()):
+            if program == "command -v" or program in _READERS and not runs_words and "--pre" not in part.group():
+                break
+            start = begin = m.start()
+            while begin > part.start() and quoted[begin - 1] and at[begin] - at[begin - 1] == 1:
+                begin -= 1                          # back to where this quoted text starts
+            sentence = quoted[start] and bare[begin:start].strip() and _program(bare[begin:start]) not in _RUNNERS | {""}
+            if not sentence or program in _RUNNERS or program == "":
+                yield m.group(1).lower(), start, m.end()
+
+
+def _program(part: str) -> str:
+    """What a command runs: "" when that's unclear, as with A=b, $X or <file in front. One given by its path keeps it,
+    unless it's a program this file knows."""
+    first, second = _FIRST.match(part).groups()
+    if not first:
+        return " "
+    if not re.fullmatch(r"[\w./~+-]+|\[\[?", first):
+        return ""
+    name = first.rsplit("/", 1)[-1].lower()
+    if name == "command" and second.lower() == "-v":
+        return "command -v"
+    return name if name in _RUNNERS | _READERS else first
 
 
 def _stays_here(tool: str, command: str, at: int) -> bool:

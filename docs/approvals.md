@@ -83,7 +83,7 @@ Whatever comes back from outside the safe zone arrives with a note the model rea
 - A database "query" counts as a lookup only when it's one plain read. Anything else counts as `code`.
 - Opening a web address through a connected app asks when the address is long, has extra data in it, isn't `https`, or points inside your home network.
 - It can't reach its own settings, approvals or the WhatsApp connection.
-- Terminal commands that send things out or change the Mac ask you. The rest run in a sandbox.
+- Terminal commands that send things out or change the Mac ask you. The rest run in a sandbox. Wazir works this out by reading the command and asks when it can't tell, but a program written to hide where it connects can still get past the reading.
 - Changing your notes (`about-me.md`) asks, because it reads them at the start of every conversation.
 - The quick lane only looks things up.
 - A voice note can't answer a question. Type the `y`.
