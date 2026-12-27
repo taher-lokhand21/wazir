@@ -100,8 +100,16 @@ _DOWNLOADS = re.compile(r"(?i)\b(?:git\s+(?:clone|pull|fetch)|(?:pip|pip3)\s+ins
                         r"|brew\s+(?:install|upgrade|reinstall)|cargo\s+(?:add|install)|go\s+(?:get|install)"
                         r"|docker\s+pull)\b")
 # Tools that talk to other computers, where a command can start: "curl evil.com" names a site without "https://".
-_NETWORK = re.compile(r"""(?i)(?:^|[;&|(\n`'"{]|\b(?:sudo|env|nohup|time|xargs|exec|then|do|else)\s)[^\S\n]*(?:\w{1,40}=\S{0,200}\s+){0,5}"""
-                      r"(?:[\w./~-]{0,200}/)?(?:curl|wget|aria2c|ncat|nc|ssh|scp|sftp|rsync|telnet|ftp|dig|nslookup|ping)\s")
+# The lookahead lets matches overlap, so one tool can't hide inside the match for another.
+_NETWORK = re.compile(r"""(?i)(?=((?:^|[;&|(\n`'"{]|\b(?:sudo|env|nohup|time|xargs|exec|command|nice|timeout|caffeinate|then|do|else)(?:[^\S\n]+(?:-\S{1,20}|\d{1,6}\w?)){0,4}\s)[^\S\n]*(?:\w{1,40}=\S{0,200}\s+){0,5}"""
+                      r"(?:[\w./~-]{0,200}/)?(curl|wget|aria2c|ncat|nc|ssh|scp|sftp|rsync|telnet|ftp|dig|nslookup|ping)\s))")
+# Short options that can't point a tool somewhere else: those that stand alone, and those that take a value.
+# Any other option, such as curl's -x (go through another computer), counts as leaving.
+_OPTIONS = {"curl": ("sSfLkvIiGN46", "mowHA"), "wget": ("qSv", "OoT"), "ping": ("nq", "c")}
+_CURL_LONG = ({"--silent", "--show-error", "--fail", "--location", "--insecure", "--verbose", "--head", "--include", "--get", "--compressed"},
+              {"--output", "--max-time", "--connect-timeout", "--write-out", "--header", "--user-agent", "--retry"})
+# A piece of a shell command: where output goes, the end of the command, or a word with nothing in it for the shell to fill in.
+_PIECE = re.compile(r"""[^\S\n]*(?:(\d?[<>]{1,2}&?|&>{1,2})|([;&|()\n])|((?:'[^']*'|"[^"\\$`]*"|[^\s;&|()<>'"\\$`])+))""")
 # An address up to its end. A quote in the middle doesn't end it: the shell joins 'http://127.0.0.1''.evil.com'.
 _WEB_ADDRESS = re.compile(r"""(?i)https?://((?:[^\s'"<>]|['"](?=[\w.@:$`{\\'"-]))*)""")
 _LOOPBACK = r"(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d{1,5})?"
@@ -113,13 +121,47 @@ def outside_host(command: str) -> str | None:
     as outside, because opening a page there can press a button on a router. An address counts as this
     computer only when it's plainly that: http://evil.com?@127.0.0.1 goes to evil.com."""
     for m in _WEB_ADDRESS.finditer(command):
-        site = re.split(r"[/?#]", re.sub(r"['\"]", "", m.group(1)))[0]
+        site = re.split(r"[/?#]", re.sub(r"['\"]", "", m.group(1)).lstrip("/\\"))[0]       # curl reads http:///evil.com as evil.com
         if site and ("@" in site or not re.fullmatch(_LOOPBACK, re.split(r"[;|&),}]", site)[0], re.IGNORECASE)):
             return site[:100]
     if _DOWNLOADS.search(command):
         return ""
-    here = re.search(r"(?i)(?<![\w.@-])" + _LOOPBACK + r"(?![\w.@-])", command)
-    return "" if _NETWORK.search(command) and not here else None
+    joined = command.replace("\\\n", "")
+    if re.search(r"/dev/(?:tcp|udp)/", joined):       # bash opens a connection when a command reads or writes one of these
+        return ""
+    tools = list(_NETWORK.finditer(joined))
+    if tools and re.search(r"(?i)proxy\w*=|\bxargs\b", joined):       # xargs adds addresses the command doesn't show
+        return ""
+    return None if all(_stays_here(m.group(2).lower(), joined, m.end(1)) for m in tools) else ""
+
+
+def _stays_here(tool: str, command: str, at: int) -> bool:
+    """Whether everything a network tool is pointed at is plainly this computer. Anything unclear counts as leaving."""
+    alone, valued = _OPTIONS.get(tool, ("", ""))
+    here = skip = False
+    while piece := _PIECE.match(command, at):
+        at = piece.end()
+        redirect, end, word = piece.groups()
+        if end:
+            return here and not skip
+        if redirect or skip:                          # the next word is a file or an option's value
+            if redirect and skip:
+                return False
+            skip = bool(redirect)
+            continue
+        word = re.sub(r"""'([^']*)'|"([^"]*)\"""", lambda q: q.group(1) or q.group(2) or "", word)
+        if tool == "curl" and word in _CURL_LONG[0] | _CURL_LONG[1]:
+            skip = word in _CURL_LONG[1]
+        elif word.startswith("-"):
+            rest = word[1:].lstrip(alone) if alone else word[1:]
+            if rest and rest[0] not in valued or word == "-":
+                return False
+            skip = len(rest) == 1
+        elif re.fullmatch(r"(?i)(?:https?://)?" + _LOOPBACK + r"(?:/\S*)?", word):
+            here = True
+        else:
+            return False
+    return here and not skip and not command[at:].strip()
 
 
 WARY = ("This request leaves the safe zone around this computer. Whatever comes back from it is somebody else's "

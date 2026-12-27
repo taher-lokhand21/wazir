@@ -224,11 +224,32 @@ def test_allowing_more_takes_a_yes_from_the_phone(cfg, state, sender, monkeypatc
     assert cli.main(["approvals", "other", "--off"]) == 0 and "rule: other" in sender.sent[-1]
 
 
+def test_a_looser_mode_takes_a_yes_from_the_phone(cfg, sender, monkeypatch):
+    from agent import cli
+    from agent.config import load_raw, save_raw
+    monkeypatch.setenv("WAZIR_HOME", str(cfg.root))
+    save_raw({"owner": "Sam", "reply_to": cfg.reply_to, "self_jids": [cfg.reply_to]}, cfg.root)
+    monkeypatch.setattr(cli, "own_chat", lambda _c: sender)
+    say, real = {"n": "deny"}, cli.decide
+    monkeypatch.setattr(cli, "decide", lambda c, s, w, tool, given, task: real(
+        c, s, w, tool, given, task, sleep=lambda _s: s.decide(s.pending_codes()[-1], say["n"])))
+    mode = lambda: load_raw(cfg.root).get("permission_mode", "")
+    assert cli.main(["mode", "bypass"]) == 1 and mode() == ""
+    assert "permission mode: bypass" in sender.sent[0] and "nothing asks at all" in sender.sent[0]
+    asked = len(sender.sent)
+    assert cli.main(["mode", "manual"]) == 0 and mode() == "manual"                          # stricter: no question, just word of it
+    assert len(sender.sent) == asked + 1 and "On the Mac" in sender.sent[-1]
+    assert cli.main(["mode", "auto"]) == 1 and mode() == "manual"
+    say["n"] = "allow"
+    assert cli.main(["mode", "bypass"]) == 0 and mode() == "bypassPermissions"
+    assert cli.main(["mode", "auto"]) == 0 and mode() == "auto"
+
+
 def test_the_setup_agent_is_not_waved_through_on_what_changes_the_rules():
     from agent.config import REPO
     allowed = json.loads((REPO / ".claude" / "settings.json").read_text())["permissions"]["allow"]
     assert "Bash(./kit doctor *)" in allowed and "Bash(./kit *)" not in allowed
-    assert not [a for a in allowed for word in ("approvals", "skills", "tools", "about", "uninstall") if word in a]
+    assert not [a for a in allowed for word in ("approvals", "mode", "skills", "tools", "about", "uninstall") if word in a]
 
 
 def test_keys_and_saved_passwords_are_out_of_reach(cfg):

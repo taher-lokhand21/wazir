@@ -280,6 +280,10 @@ BYPASS_CONSEQUENCES = ("⚠️  Full bypass mode: nothing asks you first, on Wha
                        "anything this Mac can. Use it while you're watching, then ./kit mode auto.")
 
 
+MODES = {"default": "most things ask", "manual": "most things ask", "auto": "the model company's review decides the everyday ones",
+         "bypassPermissions": "nothing asks at all"}
+
+
 def warn_bypass(cfg: Config) -> None:
     if effective_mode(cfg) == "bypassPermissions":
         say(BYPASS_CONSEQUENCES)
@@ -299,10 +303,16 @@ def cmd_mode(args) -> int:
         say(f"Permission mode: {effective_mode(cfg)}" + (" (full bypass)" if effective_mode(cfg) == "bypassPermissions" else "")
             + ". Switch with: ./kit mode manual | auto | bypass")
         return 0
-    raw["permission_mode"] = {"bypass": "bypassPermissions"}.get(args.mode, args.mode)
+    now, new = effective_mode(cfg), {"bypass": "bypassPermissions"}.get(args.mode, args.mode)
+    rank = ("default", "manual", "auto", "bypassPermissions").index
+    if rank(new) > max(rank(now), rank("manual")) and not owner_agrees(cfg, f"permission mode: {args.mode}", MODES[now], MODES[new]):
+        return 1
+    raw["permission_mode"] = new
     save_raw(raw)
     cfg = load_config()
     setup.write_runtime_files(cfg)
+    if new != now:
+        tell_owner(cfg, f"the permission mode is now *{args.mode}*: {MODES[new]}.")
     if effective_mode(cfg) == "bypassPermissions":
         say(BYPASS_CONSEQUENCES)
     say(f"✅ Mode: {effective_mode(cfg)}. Run ./kit restart")

@@ -75,7 +75,7 @@ Whatever comes back from outside the safe zone arrives with a note the model rea
 
 ## Full bypass mode
 
-`./kit mode` shows what asks before it acts: `manual` (most things ask), `auto` (the model company's review decides the everyday ones), or `bypass` (nothing asks at all). `./kit mode bypass` turns off every question, on WhatsApp and everywhere else: a trick email, web page or chat could act on its own, sending messages as you, changing or deleting files, spending money, or reaching anything this Mac can. Use it while you're watching, then `./kit mode auto` puts the questions back. Wazir reminds you on WhatsApp once a week while it's on.
+`./kit mode` shows what asks before it acts: `manual` (most things ask), `auto` (the model company's review decides the everyday ones), or `bypass` (nothing asks at all). `./kit mode bypass` turns off every question, on WhatsApp and everywhere else: a trick email, web page or chat could act on its own, sending messages as you, changing or deleting files, spending money, or reaching anything this Mac can. Use it while you're watching, then `./kit mode auto` puts the questions back. Moving to a looser mode takes a yes from your phone first; a stricter one starts at the next `./kit restart`. Wazir reminds you on WhatsApp once a week while it's on.
 
 ## What no rule changes
 
