@@ -138,14 +138,14 @@ def outside_host(command: str) -> str | None:
         return ""
     if re.search(r"/dev/(?:tcp|udp)/", bare):       # bash opens a connection when a command reads or writes one of these
         return ""
-    if re.search(r"\$'[^']*\\[xuUc0-7]", command):       # $'\x63url' spells a word in numbers
+    if re.search(r"\$'[^']*\\", command):       # $'\x63url' spells a word in numbers, and $'\'' ends later than it seems
         return ""
     steered = _STEERED.search(_READ_ONLY.sub("", bare))
     for tool, start, end in _tools(bare, at, quoted):
         # Spelled with quotes or a backslash, or inside a quoted command: too hard to follow, so it counts as leaving.
         after = at[end - 1] + 1
-        if steered or quoted[start] or command[at[start]:after] != bare[start:end] \
-                or not _stays_here(tool, re.sub(r"(?<!\\)\\\n", "", command[after:after + 5000]), 0):
+        rest = re.sub(r"(?<!\\)\\\n", "", command[after:after + 5000]) + ("\\" if len(command) > after + 5000 else "")     # cut short: unclear
+        if steered or quoted[start] or command[at[start]:after] != bare[start:end] or not _stays_here(tool, rest, 0):
             return ""
     return None
 
@@ -193,7 +193,7 @@ def _tools(bare: str, at: list[int], quoted: list[bool]):
             start = begin = m.start()
             while begin > part.start() and quoted[begin - 1] and at[begin] - at[begin - 1] == 1:
                 begin -= 1                          # back to where this quoted text starts
-            sentence = quoted[start] and bare[begin:start].strip() and _program(bare[begin:start]) not in _RUNNERS | {""}
+            sentence = quoted[start] and bare[begin:start].strip() and _program(bare[begin:start]) not in _RUNNERS | {"", " "}
             if not sentence or program in _RUNNERS or program == "":
                 yield m.group(1).lower(), start, m.end()
 
