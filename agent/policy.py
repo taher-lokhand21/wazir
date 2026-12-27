@@ -138,7 +138,7 @@ def outside_host(command: str) -> str | None:
         return ""
     if re.search(r"/dev/(?:tcp|udp)/", bare):       # bash opens a connection when a command reads or writes one of these
         return ""
-    if re.search(r"\$'[^']*\\", command):       # $'\x63url' spells a word in numbers, and $'\'' ends later than it seems
+    if re.search(r"\$(?:\\\n|'[^']*\\)", command):       # $'\x63url' spells a word in numbers, and $'\'' ends later than it seems
         return ""
     steered = _STEERED.search(_READ_ONLY.sub("", bare))
     for tool, start, end in _tools(bare, at, quoted):
