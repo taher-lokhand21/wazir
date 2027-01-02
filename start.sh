@@ -7,7 +7,7 @@
 set -euo pipefail
 
 main() {
-  local dir="$HOME/wazir" url="https://github.com/taher-lokhand21/wazir" path_before="$PATH" rc="" tty
+  local dir="$HOME/wazir" url="https://github.com/taher-lokhand21/wazir" path_before="$PATH" rc="" tty answer
   export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
   if [ "$(uname -s)" != "Darwin" ]; then
@@ -45,11 +45,32 @@ main() {
   if [ -n "${KIT_NO_LAUNCH:-}" ] || ! { : <"$tty"; } 2>/dev/null; then
     echo "Ready. Next: cd ~/wazir && $(command -v claude) \"/setup\""; exit 0
   fi
-  echo
-  echo "Opening Claude Code. The first time, it asks for a text style and your Claude account."
-  echo "When it says \"Terminal setup\", press Return."
-  echo "When it asks \"Trust this folder?\", press the down arrow to pick Yes, then Return."
-  exec claude "/setup" <"$tty"
+  while true; do
+    echo
+    echo "Opening Claude Code. The first time, it asks for a text style and your Claude account."
+    echo "When it says \"Terminal setup\", press Return."
+    echo "When it asks \"Trust this folder?\", press the down arrow to pick Yes, then Return."
+    # Control-C is Claude's to handle and mustn't stop this script. The trap stays inside the brackets, because
+    # once a script has had one, the Mac's old bash ignores Control-C at the question below.
+    ( trap : INT; claude "/setup" <"$tty" ) || true
+    stty sane <"$tty" 2>/dev/null || true
+    # Claude has "No, exit" selected to begin with, so it's easy to close it by accident. Until WhatsApp is
+    # linked there's more to do, so offer to go back in.
+    if grep -qs '"reply_to": *"[^"]' "${WAZIR_HOME:-$HOME/.wazir}/config.json"; then come_back; break; fi
+    echo
+    echo "Claude closed before the setup was finished. That's fine, nothing is lost."
+    echo "If you picked \"No, exit\": it's the one already selected, so press the down arrow before Return."
+    come_back
+    echo
+    printf 'Press Return to open it again now, or type q to stop: '
+    read -r answer <"$tty" || break
+    case "$answer" in [qQnN]*) break ;; esac
+  done
+}
+
+# "claude" by itself isn't found in this window, only in new ones, so give a command that works in both.
+come_back() {
+  echo "To come back to this later, paste this into Terminal:  ~/wazir/start.sh"
 }
 
 main "$@"

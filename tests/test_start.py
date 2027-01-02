@@ -14,10 +14,17 @@ pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="start.sh is fo
 
 # Stands in for Claude Code, which watches its keyboard with kqueue and exits if macOS refuses.
 FAKE_CLAUDE = f"""#!{sys.executable} -I
-import os, select, sys
+import json, os, select, sys
 select.kqueue().control([select.kevent(0, select.KQ_FILTER_READ, select.KQ_EV_ADD)], 0, 0)
 print("claude started", sys.argv[1], os.getcwd(), os.isatty(0))
+home, runs = os.environ["HOME"], os.path.join(os.environ["HOME"], "runs")
+open(runs, "a").write(".")
+if len(open(runs).read()) == int(os.environ.get("LINKS_ON_RUN", 0)):
+    os.makedirs(home + "/.wazir", exist_ok=True)
+    json.dump(dict(reply_to="0@s.whatsapp.net"), open(home + "/.wazir/config.json", "w"), indent=2)
+sys.exit(int(os.environ.get("CLAUDE_EXIT", 0)))
 """
+AGAIN = b"or type q to stop: "
 
 
 @pytest.fixture
@@ -31,10 +38,13 @@ def mac(tmp_path):
     return tmp_path
 
 
-def run(home, path="/usr/bin:/bin:/usr/sbin:/sbin", shell="/bin/zsh", **env):
+def run(home, path="/usr/bin:/bin:/usr/sbin:/sbin", shell="/bin/zsh", keys=("q\n",), command=f"cat '{START}' | bash", **env):
+    """Types the next of `keys` each time it offers to open Claude again."""
+    keys = list(keys)
     pid, fd = pty.fork()
     if pid == 0:
-        os.execve("/bin/bash", ["bash", "-c", f"cat '{START}' | bash"],
+        signal.signal(signal.SIGINT, signal.SIG_DFL)      # a test run started with & ignores Control-C, and would pass that on
+        os.execve("/bin/bash", ["bash", "-c", "trap : INT; " + command],      # like a Terminal window, this one outlives Control-C
                   {"HOME": str(home), "PATH": path, "SHELL": shell, "TERM": "xterm", **env})
     out, end = b"", time.time() + 20
     while time.time() < end:
@@ -47,8 +57,11 @@ def run(home, path="/usr/bin:/bin:/usr/sbin:/sbin", shell="/bin/zsh", **env):
         if not chunk:
             break
         out += chunk
+        if AGAIN in out[-len(AGAIN) - 5:] and keys:
+            os.write(fd, keys.pop(0).encode())
     else:
         os.kill(pid, signal.SIGKILL)
+        pytest.fail(f"still waiting after 20 seconds: {out.decode()}")
     os.close(fd)
     os.waitpid(pid, 0)
     return out.decode()
@@ -78,3 +91,36 @@ def test_the_no_launch_message_works_in_this_window(mac):
     out = run(mac, KIT_NO_LAUNCH="1")
     assert "claude started" not in out
     assert f'cd ~/wazir && {mac}/.local/bin/claude "/setup"' in out
+
+
+@pytest.mark.parametrize("code", ["1", "0"])       # "No, exit" gives 1 and Esc gives 0
+def test_closing_claude_by_accident_offers_to_open_it_again(mac, code):
+    out = run(mac, keys=["\n", "\n"], CLAUDE_EXIT=code, LINKS_ON_RUN="3")
+    assert out.count("claude started") == 3
+    assert out.count("press the down arrow before Return") == 2
+    assert out.splitlines()[-1].endswith("~/wazir/start.sh")
+
+
+@pytest.mark.parametrize("key", ["q\n", "\x04", "\x03"])       # q, Control-D and Control-C
+def test_stopping_says_how_to_come_back_in_the_same_window(mac, key):
+    out = run(mac, keys=[key], CLAUDE_EXIT="1")
+    assert out.count("claude started") == 1 and "later, paste this into Terminal:  ~/wazir/start.sh" in out
+
+
+def test_the_way_back_works_without_the_new_path(mac):
+    (mac / "wazir/start.sh").write_text(START.read_text())
+    (mac / "wazir/start.sh").chmod(0o755)
+    assert "claude started /setup" in run(mac, command="~/wazir/start.sh")
+
+
+def test_a_finished_setup_is_not_offered_again(mac):
+    out = run(mac, keys=[], LINKS_ON_RUN="1")
+    assert out.count("claude started") == 1 and "before the setup was finished" not in out
+
+
+def test_control_c_inside_claude_does_not_lose_the_way_back(mac):
+    """Before Claude takes over the keyboard, Control-C reaches everything in the window."""
+    claude = mac / ".local/bin/claude"
+    claude.write_text("#!/bin/sh\necho claude started\nkill -INT 0\nsleep 5\n")
+    out = run(mac)
+    assert "To come back to this later" in out
