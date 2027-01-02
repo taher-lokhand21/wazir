@@ -52,7 +52,7 @@ def test_reader_reads_rows_after_cursor(tmp_path):
         c.execute("INSERT INTO messages(id,chat_jid,content,timestamp,is_from_me,media_type) VALUES('b',?, NULL, 't', 0, 'image')", (FIXTURE_RECIPIENT,))
     r = BridgeReader(db)
     assert r.max_rowid() == 2
-    rows = r.after(1)
+    rows = r.after(1, {FIXTURE_RECIPIENT})
     assert [(m.id, m.content, m.is_from_me, m.media_type) for m in rows] == [("b", "", False, "image")]
 
 

@@ -14,7 +14,7 @@
   b { font-weight:600 } .small { font-size:14px }
   .qr { background:#fff; border:1px solid var(--line); border-radius:12px; width:320px; height:320px; display:grid; place-items:center; padding:14px; color:#66625a; text-align:center }
   .qr img { width:100%; height:100%; image-rendering:pixelated } .note { margin-top:12px; text-align:center }
-  .done { display:none } .linked .wait { display:none } .linked .done { display:block; color:var(--go) } .linked .qr { font-size:96px; color:var(--go) }
+  .done { display:none } p.done { margin-bottom:12px } .linked .wait { display:none } .linked .done { display:block; color:var(--go) } .linked .qr { font-size:96px; color:var(--go) }
   @media (max-width:760px) { main { grid-template-columns:1fr; padding:24px } .qr { width:100%; height:auto; aspect-ratio:1 } }
 </style>
 <main id="m">
@@ -22,7 +22,8 @@
     <h1><span class="wait">Link your WhatsApp</span><span class="done">Linked. You can close this page.</span></h1>
     <p class="wait">This computer joins your account the same way WhatsApp Web does.</p>
     <p class="done">Linked to <b id="who"></b>. If that isn't your number, unlink this computer on that phone.</p>
-    <p class="done">Your agent is about to text you in your own chat ("Message yourself").</p>
+    <p class="done">Your agent is about to text you in your own chat, commonly called <b>My notes (you)</b> or <b>Message yourself</b>.</p>
+    <p class="done">Can't see it? Check <b>Archived</b> and <b>Locked Chats</b>.</p>
     <ol class="wait">
       <li><span>Open <b>WhatsApp</b> on your phone.</span></li>
       <li><span>iPhone: tap <b>Settings</b> (or <b>You</b>), then <b>Linked Devices</b>.<br>Android: tap <b>⋮</b>, then <b>Linked devices</b>.</span></li>

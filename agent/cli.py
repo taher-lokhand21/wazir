@@ -125,15 +125,17 @@ def cmd_install(args) -> int:
 
 
 def prepare_voice(cfg: Config) -> None:
-    """Voice notes are worth having from the first day, and never worth stopping an install for."""
+    """Voice notes are worth having from the first day, and never worth waiting for."""
     ears = voice.Listener(cfg)
     if not cfg.voice_model or ears.ready():
         return
-    say("Downloading what it needs to understand voice notes (1.6 GB, once). They're turned into text on this Mac...")
+    if voice.too_old():
+        say("⚠️  Voice notes need macOS 14 or newer on this Mac. Everything else works without them.")
+        return
     try:
-        ears.prepare()
-        say("✅ Voice notes.")
-    except (voice.VoiceError, OSError) as e:
+        ears.begin()
+        say("✅ Voice notes: downloading what they need in the background (1.6 GB, once). No need to wait for it.")
+    except OSError as e:
         say(f"⚠️  Voice notes aren't ready ({e}). It tries again when you send the first one.")
 
 
@@ -254,12 +256,16 @@ def cmd_pair(args) -> int:
 def hello(cfg: Config) -> int:
     """The only message the installer ever sends, and only to your own chat."""
     sender = BridgeSender(cfg.bridge_url, cfg.reply_to, token_file=cfg.paths.token)
+    ears = voice.Listener(cfg)
+    by_voice = ("I'm still downloading what I need for voice notes, so type to me for the next few minutes."
+                if ears.downloading() and not ears.ready() else "You can also send me a voice note.")
     ok = sender.send(f"Salaam {cfg.owner}, I'm Wazir, and I'm up. Text me here like you would a person.\n\n"
                      "Try: *what's on my calendar tomorrow?*\n\n"
                      "I look things up and handle small changes on my own. Before anything goes to someone else, or gets deleted or paid "
-                     "for, I ask you here first. You can also send me a voice note. "
+                     f"for, I ask you here first. {by_voice} "
                      "Send */help* for the rest.")
-    say("✅ Sent you a WhatsApp message. Open your own chat (\"Message yourself\") and reply to it." if ok else
+    say("✅ Sent you a WhatsApp message. Open your own chat, commonly called \"My notes (you)\" or \"Message yourself\", and reply to it.\n"
+        "   Can't see it? Check Archived and Locked Chats." if ok else
         "❌ Couldn't send. Run ./kit doctor.")
     return 0 if ok else 1
 
@@ -330,6 +336,7 @@ def cmd_stop(args) -> int:
     need_mac()
     for job in setup.JOBS:
         setup.stop_job(job, remove=True)
+    voice.Listener(load_config()).cancel()
     say("Stopped. It won't start again until you run ./kit restart")
     return 0
 
@@ -652,7 +659,7 @@ def cmd_about(args) -> int:
 
 def cmd_logs(args) -> int:
     folder = load_config().paths.logs
-    for name in ("bridge", "router", "claude"):
+    for name in ("bridge", "router", "claude", "voice"):
         path = folder / f"{name}.log"
         lines = path.read_text(errors="replace").splitlines()[-args.lines:] if path.exists() else ["(none)"]
         say(f"--- {name}\n" + "\n".join(lines))
@@ -702,6 +709,7 @@ def cmd_uninstall(args) -> int:
     need_mac()
     for job in setup.JOBS:
         setup.stop_job(job, remove=True)
+    voice.Listener(load_config()).cancel()
     say("Stopped, and removed from login items.")
     if args.delete_data:
         chats = session_file(load_config(), "x").parent
@@ -736,7 +744,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--model", help="a specific model name")
     s.add_argument("--chrome", action=argparse.BooleanOptionalAction, help="let it use Chrome")
     s.add_argument("--port", type=int, help="bridge port, if 8080 is taken")
-    s.add_argument("--voice", action=argparse.BooleanOptionalAction, default=True, help="download the voice-note model now (default)")
+    s.add_argument("--voice", action=argparse.BooleanOptionalAction, default=True, help="start the voice-note download now, in the background (default)")
     s.add_argument("--bohra", action=argparse.BooleanOptionalAction, help="Misri dates and community words (default: on)")
     s = add("pair", cmd_pair, "link WhatsApp by scanning a code, then say hello")
     s.add_argument("--no-open", action="store_true", help="print the page address instead of opening it")

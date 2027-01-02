@@ -2,7 +2,7 @@
 
 Your own assistant, running on an old Mac at home, that you text on WhatsApp. A *wazir* was the king's trusted adviser: it handles things, and checks with you before anything important.
 
-It answers in your own chat ("Message yourself"), typed or by voice note. It can read your calendar, email and WhatsApp, search the web, work with files and do things on a timer. **Before it messages anyone, deletes, pays or publishes, it asks you, and nothing happens until you text back "y".**
+It answers in your own chat (commonly called "My notes (you)" or "Message yourself"), typed or by voice note. It can read your calendar, email and WhatsApp, search the web, work with files and do things on a timer. **Before it messages anyone, deletes, pays or publishes, it asks you, and nothing happens until you text back "y".**
 
 ![Two example chats: questions answered straight away, and a message to a friend that waits for a yes](docs/images/chat.png)
 
@@ -59,6 +59,8 @@ If you use the Option key to type letters like é, or @ and [ on some keyboards,
 
 If Claude Code was already on this Mac, you'll only see the last one.
 
+Picked "No" by accident, or closed Claude? Press Return when Terminal offers to open it again. If you closed the window too, open a new one and paste `~/wazir/start.sh`. It carries on from there.
+
 ### 3. Let Claude do the setup
 
 Claude checks your Mac, explains what it's about to do, and asks a few questions. Answer like you're texting someone.
@@ -87,7 +89,7 @@ The page turns green when it works.
 
 ### 6. Text yourself
 
-Wazir says hello in your own chat. Reply to it. A 🤖 on your message means it's got it.
+Wazir says hello in your own chat, commonly called **My notes (you)** or **Message yourself**. If you can't see it, check **Archived** and **Locked Chats**. Reply to it. A 🤖 on your message means it's got it.
 
 Last thing: Claude offers to keep the Mac awake with the lid shut. A password box opens on screen for that. Then put the Mac on a shelf, plugged in.
 
@@ -110,7 +112,7 @@ Clone it to ~/wazir and follow AGENTS.md.
 |---|---|---|
 | Put files in `~/.wazir` | Settings, your WhatsApp session, logs. Only your user can read them | Covered by `./kit` |
 | Download the WhatsApp bridge | [Open source](https://github.com/taher-lokhand21/whatsapp-mcp), checked against a fixed fingerprint | Covered by `./kit` |
-| Download Whisper, 1.6 GB | To understand voice notes without sending them anywhere | Covered by `./kit` |
+| Download Whisper, 1.6 GB, in the background | To understand voice notes without sending them anywhere | Covered by `./kit` |
 | Two background jobs | So it starts when you log in | Covered by `./kit` |
 | Link WhatsApp | To read and send as you | You, by scanning the code |
 | Gmail and Calendar | To look things up | You, at claude.ai |

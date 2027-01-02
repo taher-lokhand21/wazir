@@ -347,15 +347,18 @@ def test_what_changes_on_the_mac_is_told_on_the_phone(cfg, sender, pretend_mac, 
     assert cli.main(["skills", "add", str(skill)]) == 0 and "*packing*" in sender.sent[-1]
 
 
-def test_uninstall_takes_the_conversations_with_it(cfg, pretend_mac, tmp_path):
+def test_uninstall_takes_the_conversations_with_it(cfg, pretend_mac, tmp_path, monkeypatch):
     from agent.runner import session_file
     cli, forgotten = pretend_mac
     said, other = session_file(cfg, "s1"), tmp_path / "me" / ".claude" / "projects" / "my-own-work" / "s2.jsonl"
     for f in (said, other):
         f.parent.mkdir(parents=True)
         f.write_text("{}")
+    ended = []
+    monkeypatch.setattr(cli.voice.Listener, "cancel", lambda self: ended.append(self.folder.parent.exists()))
     assert cli.main(["uninstall"]) == 0 and said.exists() and cfg.root.exists()
     assert cli.main(["uninstall", "--delete-data"]) == 0
+    assert ended == [True, True]                          # a download still running is stopped before the folder goes
     assert not said.exists() and not cfg.root.exists() and other.exists() and set(forgotten) == set(cli.keys.SERVICES)
 
 

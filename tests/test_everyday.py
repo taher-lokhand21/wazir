@@ -1,14 +1,18 @@
 """Schedules, past conversations, voice notes, the Misri date and Sahifa answers."""
 import json
+import os
 import sqlite3
+import threading
 import time
 from dataclasses import replace
 from datetime import date, datetime
+from types import SimpleNamespace
 
 import pytest
 
 from agent import policy, sahifa, schedule, voice
 from agent.approver import plan, recall
+from agent.config import save_raw
 from agent.misri import misri, spoken
 from tests.test_router import make
 
@@ -182,6 +186,107 @@ def test_the_model_is_fetched_once_then_stays_offline(cfg):
     ears.folder.mkdir(parents=True)
     assert ears.hear("/x/a.ogg") == "hello there" and ears.hear("/x/b.ogg") == "hello there"
     assert [bool(j.get("fetch")) for j in jobs] == [True, False, False]
+
+
+@pytest.fixture
+def slow_download(cfg, tmp_path, monkeypatch):
+    """A pretend uv that "downloads" until it's told to finish, and writes down each time it was started."""
+    tools, runs, finish = tmp_path / "me/.local/bin", tmp_path / "runs", tmp_path / "finish"
+    tools.mkdir(parents=True)
+    (tools / "uv").write_text(f'#!/bin/sh\necho $$ >> "{runs}"\nwhile [ ! -e "{finish}" ]; do sleep 0.05; done\necho "{{}}"\n')
+    (tools / "uv").chmod(0o755)
+    monkeypatch.setenv("HOME", str(tmp_path / "me"))
+    monkeypatch.setattr(voice, "too_old", lambda: False)
+    save_raw({"owner": "Sam"}, cfg.root)
+    yield SimpleNamespace(finish=finish.touch, pids=lambda: [int(p) for p in runs.read_text().split()] if runs.exists() else [])
+    finish.touch()
+    voice.Listener(cfg).cancel()
+
+
+def until(true, seconds=15):
+    end = time.time() + seconds
+    while not true():
+        assert time.time() < end, "waited too long"
+        time.sleep(0.02)
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_the_download_runs_by_itself_and_only_once(cfg, slow_download):
+    began = time.time()
+    voice.Listener(cfg).begin()
+    assert time.time() - began < 2                       # nobody waits for it
+    until(lambda: slow_download.pids())
+    installer, router = voice.Listener(cfg), voice.Listener(cfg)
+    assert installer.downloading() and not installer.ready()
+    installer.begin()                                    # ./kit install again
+    router.carry_on()                                    # the agent starting up
+    waiting = threading.Thread(target=router.prepare)    # a voice note already
+    waiting.start()
+    time.sleep(0.5)
+    assert waiting.is_alive() and len(slow_download.pids()) == 1
+    slow_download.finish()
+    waiting.join(15)
+    assert not waiting.is_alive() and router.ready() and not router.downloading() and len(slow_download.pids()) == 1
+
+
+def test_stopping_the_agent_does_not_wait_for_a_download(cfg, slow_download):
+    voice.Listener(cfg).begin()
+    until(lambda: slow_download.pids())
+    router, said = voice.Listener(cfg), []
+
+    def hear():
+        try:
+            router.hear("/x/a.ogg")
+        except voice.VoiceError as e:
+            said.append(str(e))
+    waiting = threading.Thread(target=hear)
+    waiting.start()
+    time.sleep(0.2)
+    router.stop()
+    waiting.join(5)
+    assert not waiting.is_alive() and said and voice.Listener(cfg).downloading()      # and the download carries on
+
+
+def test_a_download_can_be_stopped_and_carries_on_later(cfg, slow_download):
+    ears = voice.Listener(cfg)
+    ears.carry_on()
+    assert not ears.lock.exists()                        # --no-voice: nothing starts it but a voice note
+    ears.begin()
+    until(lambda: slow_download.pids())
+    ears.cancel()
+    until(lambda: not alive(slow_download.pids()[0]))
+    assert not ears.downloading() and not ears.ready()
+    ears.cancel()                                        # nothing left to stop
+    left = ears.folder / "models--x" / "blobs" / "abc.incomplete"
+    left.parent.mkdir(parents=True)
+    left.write_text("half a model")
+    ears.carry_on()                                      # after a restart
+    until(lambda: len(slow_download.pids()) == 2)
+    assert not left.exists()
+    slow_download.finish()
+    until(ears.ready)
+
+
+def test_a_mac_that_is_too_old_downloads_nothing(cfg, slow_download, monkeypatch):
+    monkeypatch.setattr(voice, "too_old", lambda: True)
+    voice.Listener(cfg).begin()
+    assert not voice.Listener(cfg).lock.exists() and slow_download.pids() == []
+
+
+def test_a_voice_note_sent_during_the_download_is_told_to_wait(cfg, state, reader, sender):
+    r, _, _ = make(cfg, state, reader, sender)
+    r.listener = Ears("what's on tomorrow")
+    r.listener.ready = lambda: False
+    reader.add("", media="audio")
+    listen(r)
+    assert "still downloading" in sender.sent[0] and "type it" in sender.sent[0] and sender.sent[1] == '🎙 "what\'s on tomorrow"'
 
 
 # ---- the Misri date

@@ -15,7 +15,7 @@ Hold the microphone in your own chat and talk. Wazir shows you what it heard, th
 - **It can't say yes for you.** One misheard word would be enough to send something, so type the `y`.
 - **Forwarded ones are somebody else's.** Forward a voice note or message and Wazir reads it to you or sums it up. It won't do what it says unless you ask.
 
-`./kit install` downloads the 1.6 GB it needs, once. On an Apple silicon Mac it needs macOS 14 or newer. For a smaller and less accurate download, set `"voice_model": "small"` in `~/.wazir/config.json`, then `./kit install`. An empty `""` turns voice notes off.
+`./kit install` starts downloading the 1.6 GB it needs, once, and carries on without waiting for it. You can text Wazir in the meantime. A voice note you send before it's done gets answered when it is. On an Apple silicon Mac it needs macOS 14 or newer. For a smaller and less accurate download, set `"voice_model": "small"` in `~/.wazir/config.json`, then `./kit install`. An empty `""` turns voice notes off.
 
 ## Reminders and regular jobs
 

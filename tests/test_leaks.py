@@ -32,5 +32,5 @@ def test_reader_calls_do_not_leak_file_handles(tmp_path):
     before = open_fds()
     for _ in range(500):
         r.max_rowid()
-        r.after(0)
+        r.after(0, {"0@s.whatsapp.net"})
     assert open_fds() - before < 5

@@ -141,7 +141,7 @@ def test_every_brain_has_a_label():
 
 
 def test_install_says_when_it_had_to_guess_the_plan(tmp_path, monkeypatch, capsys):
-    from agent import cli, doctor, setup
+    from agent import cli, doctor, setup, voice
     monkeypatch.setenv("WAZIR_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(cli, "need_mac", lambda: None)
     monkeypatch.setattr(cli, "memory", lambda: 8 * doctor.GB)
@@ -150,8 +150,16 @@ def test_install_says_when_it_had_to_guess_the_plan(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(setup, "find", lambda name: "/bin/false")
     monkeypatch.setattr(setup, "install_bridge", lambda cfg: "fixture")
     monkeypatch.setattr(doctor, "claude_status", lambda binary: {})          # not signed in
+    monkeypatch.setattr(voice, "too_old", lambda: False)
+    began = []
+    monkeypatch.setattr(voice.Listener, "begin", lambda self: began.append(self.folder))
+    assert cli.main(["install", "--name", "Sam", "--no-voice"]) == 0 and began == []
+    assert "oice" not in capsys.readouterr().out
+    (tmp_path / "home" / "config.json").unlink()
     assert cli.main(["install", "--name", "Sam"]) == 0
-    assert "isn't signed in yet" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "isn't signed in yet" in out and began == [tmp_path / "home" / "voice"]
+    assert "in the background" in out and out.rstrip().endswith("Next: ./kit pair")      # nothing waits for the download
     monkeypatch.setattr(doctor, "claude_status", lambda binary: {"subscriptionType": "max"})
     (tmp_path / "home" / "config.json").unlink()
     assert cli.main(["install", "--name", "Sam"]) == 0
@@ -165,3 +173,25 @@ def test_install_says_when_it_had_to_guess_the_plan(tmp_path, monkeypatch, capsy
     assert load_raw()["permission_mode"] == "manual" and "stays manual" in capsys.readouterr().out
     save_raw(raw | {"reply_to": "0@s.whatsapp.net", "self_jids": ["0@s.whatsapp.net"]})
     assert cli.main(["install"]) == 0 and not load_raw().get("permission_mode")
+
+
+def test_the_first_message_and_the_doctor_say_when_voice_notes_are_on_their_way(cfg, sender, monkeypatch):
+    from agent import cli, doctor, voice
+    monkeypatch.setattr(cli, "BridgeSender", lambda *a, **k: sender)
+    monkeypatch.setattr(voice, "too_old", lambda: False)
+    cfg.paths.bridge_bin.parent.mkdir(parents=True, exist_ok=True)
+    cfg.paths.bridge_bin.touch()
+
+    def seen():
+        assert cli.hello(cfg) == 0
+        return sender.sent[-1], next(c for c in doctor.extras(cfg) if c.name == "Voice notes")
+    message, check = seen()
+    assert "You can also send me a voice note" in message and check.fix == "./kit install"
+    monkeypatch.setattr(voice.Listener, "downloading", lambda self: True)
+    message, check = seen()
+    assert "still downloading" in message and "You can also send" not in message
+    assert "downloading in the background" in check.detail and not check.fix and check.status == "warn"
+    (cfg.root / "voice").mkdir(exist_ok=True)
+    (cfg.root / "voice" / f"ready-{cfg.voice_model}").touch()
+    message, check = seen()
+    assert "You can also send me a voice note" in message and check.status == "ok"

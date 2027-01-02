@@ -77,7 +77,7 @@ class BridgeReader:
         with self._connect() as conn:
             return int(conn.execute("SELECT COALESCE(MAX(rowid), 0) FROM messages").fetchone()[0])
 
-    def after(self, rowid: int, limit: int = 200) -> list[Msg]:
+    def after(self, rowid: int, chats: frozenset[str], limit: int = 200) -> list[Msg]:
         with self._connect() as conn:
             extra = (", COALESCE(quoted_text,'') AS quoted_text, sender_device"
                      if self._has_reply_columns(conn) else ", '' AS quoted_text, NULL AS sender_device")
@@ -85,8 +85,8 @@ class BridgeReader:
             rows = conn.execute(
                 "SELECT rowid, id, chat_jid, COALESCE(content,'') AS content, timestamp,"
                 " is_from_me, COALESCE(media_type,'') AS media_type" + extra +
-                " FROM messages WHERE rowid > ? ORDER BY rowid LIMIT ?",
-                (rowid, limit),
+                f" FROM messages WHERE rowid > ? AND chat_jid IN ({','.join('?' * len(chats))}) ORDER BY rowid LIMIT ?",
+                (rowid, *chats, limit),
             ).fetchall()
         return [
             Msg(r["rowid"], r["id"], r["chat_jid"], r["content"], str(r["timestamp"]),

@@ -1,14 +1,15 @@
 import json
 from dataclasses import replace
 import queue
+import sqlite3
 import time
 
 import pytest
 
-from agent.bridge import Msg
+from agent.bridge import BridgeReader, Msg
 from agent.router import Router
 from agent.runner import Conversation
-from tests.conftest import FIXTURE_RECIPIENT, NOW_EPOCH
+from tests.conftest import FIXTURE_LID, FIXTURE_RECIPIENT, NOW_EPOCH, NOW_STR
 
 
 class FakeStdin:
@@ -267,6 +268,32 @@ def test_history_sync_rows_after_install_are_ignored(cfg, state, reader, sender)
     reader.add("https://www.recipetineats.com/x", ts="2026-08-01 15:34:00-07:00")
     r.poll_once()
     assert spawned == [] and sender.sent == []
+
+
+def test_the_first_hello_does_not_wait_for_the_imported_history(cfg, state, sender, tmp_path):
+    """Linking imports every chat's old messages. A tester's first hello waited 65 seconds behind 14,666 of them."""
+    old, new = "2026-08-01 15:34:00-07:00", NOW_STR
+    store = tmp_path / "messages.db"
+    db = sqlite3.connect(store)
+    db.execute("CREATE TABLE messages (id TEXT, chat_jid TEXT, content TEXT, timestamp TEXT, is_from_me BOOLEAN, media_type TEXT,"
+               " quoted_text TEXT, sender_device INTEGER, forwarded INTEGER, PRIMARY KEY (id, chat_jid))")
+    r, spawned, _ = make(cfg, state, BridgeReader(store), sender)
+    add = "INSERT INTO messages VALUES (?,?,?,?,1,'','',0,0)"
+    db.executemany(add, [(f"o{i}", "someone@example.invalid", "old", old) for i in range(20_000)])
+    db.executemany(add, [(f"n{i}", FIXTURE_RECIPIENT, "an old note to myself", old) for i in range(450)])
+    db.execute(add, ("hello", FIXTURE_LID, "hello", new))
+    db.execute(add, ("late", "someone@example.invalid", "more history", old))
+    db.commit()
+    began = time.time()
+    r.poll_once()
+    assert [id for id, _ in sender.reactions] == ["hello"] and "hello" in spawned[0].sent_texts()[0]
+    assert time.time() - began < 5 and state.cursor() == 20_452      # and none of it is read twice
+    r.poll_once()
+    assert len(sender.reactions) == 1
+    db.execute(add, ("again", FIXTURE_RECIPIENT, "are you there?", new))
+    db.commit(); db.close()
+    r.poll_once()
+    assert [id for id, _ in sender.reactions] == ["hello", "again"]
 
 
 def test_message_older_than_an_hour_is_ignored(cfg, state, reader, sender):

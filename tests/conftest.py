@@ -51,8 +51,8 @@ class FakeReader:
     def max_rowid(self):
         return len(self.rows)
 
-    def after(self, rowid, limit=200):
-        return [m for m in self.rows if m.rowid > rowid][:limit]
+    def after(self, rowid, chats, limit=200):
+        return [m for m in self.rows if m.rowid > rowid and m.chat_jid in chats][:limit]
 
 
 @pytest.fixture(autouse=True)

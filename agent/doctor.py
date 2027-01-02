@@ -257,8 +257,10 @@ def extras(cfg: Config) -> list[Check]:
     from .voice import Listener, too_old
     out = []
     if cfg.voice_model and cfg.paths.bridge_bin.exists():
-        out.append(Check("Voice notes", "ok", "turned into text on this Mac") if Listener(cfg).ready() else
+        ears = Listener(cfg)
+        out.append(Check("Voice notes", "ok", "turned into text on this Mac") if ears.ready() else
                    Check("Voice notes", "warn", "need macOS 14 or newer on this Mac", "Update macOS in System Settings", "you") if too_old() else
+                   Check("Voice notes", "warn", "still downloading in the background; nothing to do, and the rest works meanwhile") if ears.downloading() else
                    Check("Voice notes", "warn", "the 1.6 GB download isn't finished", "./kit install", "agent"))
     if cfg.bohra and key_saved("sahifa"):
         out.append(Check("Al-Ishraaq", "ok", "your account is linked"))

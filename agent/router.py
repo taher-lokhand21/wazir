@@ -84,15 +84,7 @@ class Router:
         self.state.set("bypass_warned", str(now if sent else now - week + 3600))
 
     def poll_once(self) -> None:
-        cursor = self.state.cursor() or 0
-        for msg in self.reader.after(cursor):
-            try:
-                if is_command(msg, self.cfg.self_jids) and self.is_fresh(msg) and self.from_phone(msg):
-                    self.ack(msg)
-                    self.handle(msg)
-            except Exception:
-                log.exception("failed handling message rowid=%s", msg.rowid)
-            self.state.set_cursor(msg.rowid)
+        self.read_new()
         for item in [h for h in self.hearing if h[2].done()]:
             self.hearing.remove(item)
             self.heard(*item)
@@ -104,6 +96,25 @@ class Router:
                 self.deliver_fast(outcome)
         self.remind_bypass()
         self.maintain()
+
+    def read_new(self) -> None:
+        """Reads your own chat and skips the rest. Linking imports thousands of old messages from the other chats, and going
+        through them one by one kept the first hello waiting for a minute."""
+        while True:
+            cursor, newest = self.state.cursor() or 0, self.reader.max_rowid()
+            new = self.reader.after(cursor, self.cfg.self_jids)
+            for msg in new:
+                try:
+                    if is_command(msg, self.cfg.self_jids) and self.is_fresh(msg) and self.from_phone(msg):
+                        self.ack(msg)
+                        self.handle(msg)
+                except Exception:
+                    log.exception("failed handling message rowid=%s", msg.rowid)
+                self.state.set_cursor(msg.rowid)
+            if not new:
+                if newest > cursor:
+                    self.state.set_cursor(newest)
+                return
 
     # keeping the Claude lanes warm, small and fresh
     def maintain(self) -> None:
@@ -242,7 +253,8 @@ class Router:
             path = self.sender.download(msg)
             if path and msg.media_type == "audio" and self.listener is not None:
                 if not self.listener.ready():
-                    self.sender.send("First voice note: I'm downloading what I need to understand it, once. Give me a few minutes.")
+                    self.sender.send("I'm still downloading what I need to understand voice notes. That happens once, and I'll get to this "
+                                     "one when it's done. If it can't wait, type it.")
                 self.hearing.append((msg, path, self._ears.submit(self.listener.hear, path)))
                 return
             path = self.conv.receive(path, msg.id) if path else None
@@ -590,6 +602,8 @@ def main() -> None:
                 if time.time() - trimmed_at > 3600:
                     trimmed_at = time.time()
                     trim_logs(cfg.paths.logs)
+                    if router.listener is not None:
+                        router.listener.carry_on()
             except Exception:
                 log.exception("poll failed")
             time.sleep(cfg.poll_interval_s)
